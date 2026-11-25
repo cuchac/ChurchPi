@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export PYTHONDONTWRITEBYTECODE=1
+source config/sources.env
+test "$(dpkg-query -W -f='${Version}' openlp)" = "$OPENLP_PACKAGE_VERSION"
+while IFS= read -r -d '' script; do
+    bash -n "$script"
+done < <(find scripts stage-churchpi tests -name '*.sh' -print0)
+python3 tests/test_config.py
+echo "Offline static and configuration checks passed."
+native_status=0
+bash tests/graphical.sh || native_status=$?
+bash tests/openlp-smoke.sh
+if ((native_status != 0)); then
+    echo "CONFIGURATION_AND_OFFLINE_API=PASSED; NATIVE_DISPLAY=FAILED"
+    exit 1
+fi
+echo "CONTAINER_CHECKS=PASSED (real Raspberry Pi hardware still unverified)"

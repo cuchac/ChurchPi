@@ -1,0 +1,10 @@
+.cache/
+deploy/
+__pycache__/
+*.pyc
+*.log
+*.img
+*.img.xz
+*.img.gz
+*.qcow2
+*.deb

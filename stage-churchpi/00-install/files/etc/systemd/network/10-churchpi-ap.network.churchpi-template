@@ -1,0 +1,11 @@
+[Match]
+Name=@AP_INTERFACE@
+
+[Network]
+Address=@AP_ADDRESS@/@AP_PREFIX@
+ConfigureWithoutCarrier=yes
+LinkLocalAddressing=no
+IPv6AcceptRA=no
+
+[Link]
+RequiredForOnline=no

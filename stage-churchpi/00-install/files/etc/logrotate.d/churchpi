@@ -1,0 +1,9 @@
+/home/*/.local/state/churchpi/session.log {
+    size 1M
+    rotate 3
+    compress
+    missingok
+    notifempty
+    copytruncate
+    su churchpi churchpi
+}

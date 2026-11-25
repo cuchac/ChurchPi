@@ -1,0 +1,5 @@
+[Seat:*]
+autologin-user=@CHURCHPI_USER@
+autologin-user-timeout=0
+user-session=churchpi
+xserver-command=X -nolisten tcp

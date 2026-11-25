@@ -1,0 +1,13 @@
+[Unit]
+Description=Install ChurchPi device resolver configuration
+Before=network-pre.target
+Wants=network-pre.target
+ConditionPathExists=!/var/lib/churchpi/resolver-configured
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/churchpi/setup-resolver.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,4 @@
+hostapd dnsmasq nginx openssh-server rfkill logrotate
+xserver-xorg-core xserver-xorg-video-modesetting xinit xauth x11-xserver-utils
+lightdm openbox x11vnc wmctrl dbus-x11 fonts-dejavu
+python3-pyqt5.qtwebengine curl ca-certificates unzip

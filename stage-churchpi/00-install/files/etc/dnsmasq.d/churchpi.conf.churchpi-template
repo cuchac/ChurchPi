@@ -1,0 +1,11 @@
+# DNS listens on all interfaces; only the AP subnet has a DHCP range.
+dhcp-range=tag:@AP_INTERFACE@,set:churchpi,@AP_DHCP_START@,@AP_DHCP_END@,@AP_NETMASK@,12h
+no-dhcp-interface=eth*
+dhcp-option=tag:churchpi,option:dns-server,@AP_ADDRESS@
+# Do not advertise a non-functional internet gateway.
+dhcp-option=tag:churchpi,option:router
+host-record=@CHURCHPI_HOSTNAME@,@AP_ADDRESS@
+domain-needed
+bogus-priv
+# DNS forwarding is unnecessary for the initial offline appliance.
+no-resolv

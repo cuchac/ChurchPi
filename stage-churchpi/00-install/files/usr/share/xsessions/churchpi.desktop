@@ -1,0 +1,5 @@
+[Desktop Entry]
+Name=ChurchPi
+Comment=OpenLP native HDMI and remote control session
+Exec=/usr/local/lib/churchpi/session.sh
+Type=Application
