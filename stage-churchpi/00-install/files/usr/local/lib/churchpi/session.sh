@@ -4,6 +4,8 @@ set -a
 source /etc/churchpi/settings.env
 source /etc/churchpi/sources.env
 set +a
+# Qt 5's RandR backend enumerates outputs, not output-less logical monitors.
+export QT_XCB_NO_XRANDR=1
 mkdir -p "$HOME/.local/state/churchpi"
 exec >> "$HOME/.local/state/churchpi/session.log" 2>&1
 echo "Starting ChurchPi session at $(date --iso-8601=seconds)"

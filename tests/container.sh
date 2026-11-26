@@ -7,6 +7,8 @@ while IFS= read -r -d '' script; do
     bash -n "$script"
 done < <(find scripts stage-churchpi tests -name '*.sh' -print0)
 python3 tests/test_config.py
+python3 tests/test_qemu_dtb.py
+python3 tests/test_release.py
 echo "Offline static and configuration checks passed."
 native_status=0
 bash tests/graphical.sh || native_status=$?

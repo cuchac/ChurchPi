@@ -2,8 +2,8 @@
 
 An offline Raspberry Pi appliance running OpenLP, with an open `churchpi` Wi-Fi AP.
 
-**Work in progress:** the specification is approved, but no working image or native
-HDMI/virtual-monitor behavior has been verified yet.
+**Hardware-test image:** the native OpenLP/VNC layout passes container tests.
+Physical Raspberry Pi Wi-Fi, HDMI and performance still require hardware testing.
 
 ## Security
 
@@ -46,11 +46,53 @@ CONTINUE=1 bash scripts/build.sh
 
 Upstream is pinned in `config/sources.env`. User-facing defaults are in
 `config/settings.env`; rebuild after changing them. Changing the network prefix
-also requires adjusting the DHCP netmask template.
+also requires updating `AP_NETMASK` and the DHCP address range.
+
+## GitHub Releases
+
+Commit and push the workflow and all required sources before creating a version
+tag. With GitHub Actions enabled, push a tag to start the release pipeline:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Tags use `vMAJOR.MINOR.PATCH`; prerelease suffixes such as `v0.1.0-rc.1` are
+supported. The workflow:
+
+1. Runs the container checks.
+2. Builds the ARM64 image using Docker and pi-gen.
+3. Verifies image checksums and boots that exact image in QEMU.
+4. Packages and publishes the corresponding GitHub Release.
+
+Release downloads include:
+
+- `churchpi-v0.1.0-arm64.img.xz` — write this directly with Raspberry Pi Imager.
+- `SHA256SUMS` — checksums for every release asset.
+- `churchpi-v0.1.0-packages.tsv` — installed package versions.
+- `churchpi-v0.1.0-build-info.json` — source commit, dependency pins and image metadata.
+- `RELEASE_NOTES.md` — connection instructions and security/validation caveats.
+
+Stable releases are marked latest; prereleases are not. Assets are uploaded to a
+draft first, which is published only after upload succeeds. Reruns can resume a
+workflow-owned draft, but never overwrite an already published release or an
+unrelated manual draft. Use a new version tag for a new release; do not move tags.
+
+No personal access token is needed: publication uses `GITHUB_TOKEN` with
+`contents: write` only in the separate publishing job. Repository/organization
+policies must allow this permission. Build jobs use read-only repository access.
+Diagnostics are available in Actions artifacts for 14 days.
+
+The GitHub-hosted Ubuntu runner needs 40 GiB free space. CI preparation can remove
+unused, explicitly listed SDKs from that disposable runner; it refuses to run on
+a local or self-hosted machine. Builds consume GitHub Actions runner minutes.
+Dependencies are fetched at build time, not bundled in this repository.
 
 ## Intended operation
 
-1. Connect an HDMI monitor and power on the Raspberry Pi.
+1. Write the image with Raspberry Pi Imager, connect an HDMI monitor, and power on.
+   Allow a few minutes for first-boot filesystem and device initialization.
 2. Join open Wi-Fi `churchpi`.
 3. Open `http://churchpi/`, or `http://192.168.50.1:4316/`.
 4. Connect a VNC client to `192.168.50.1:5900` for the operator desktop.
@@ -73,10 +115,19 @@ bash scripts/test.sh
 bash scripts/emulate.sh deploy/your-churchpi-image.img.xz
 ```
 
+The container suite also includes offline release-packaging and mocked GitHub
+publication tests. To lint the release workflow without local tool installation:
+
+```sh
+docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12 .github/workflows/release.yml
+```
+
 Tests run in containers. Static configuration tests run offline. The application
 smoke test runs a real OpenLP process on an isolated test X server, checks Web
-Remote assets, HTTP control without login, and WebSocket connectivity. This is
-not a test of the deployed physical/virtual monitor arrangement.
+Remote assets, HTTP control without login, and WebSocket connectivity.
+An additional test launches the actual unprivileged target session on dummy Xorg
+and verifies visible native-presentation and virtual-control window placement.
+Neither replaces real Raspberry Pi KMS testing.
 
 The dummy-Xorg test reports native-monitor recognition separately. A failure
 there does not prove Pi KMS will fail, and is never counted as a successful
@@ -85,22 +136,31 @@ checks fail, but still runs the independent OpenLP API smoke test.
 
 ### Current verified results
 
-- Seven configuration/service tests pass, including live DNS and redirects.
+- The rebuilt SD-card image reaches QEMU's multi-user target with SSH, dnsmasq
+  and nginx started. Its compressed-image SHA-256 verifies successfully.
+- Configuration/service tests pass, including live DNS and redirects; emulator
+  device-tree tests verify UART/watchdog adjustments leave the original untouched.
 - Real OpenLP 3.1.7 starts offline, serves the bundled Web Remote assets, accepts
   unauthenticated display control, and supplies WebSocket state.
-- **Native display checks fail on dummy Xorg:** Qt sees one screen instead of
-  two, and the VNC pointer cannot enter the virtual control region.
+- Native display checks pass on dummy Xorg: Qt sees both screens, VNC input reaches
+  the virtual region's corners, and scanout events confirm a fixed physical viewport.
+- The actual target session places the visible native presentation at `(0,0)`
+  and the OpenLP control window entirely inside the virtual region.
+- An unrestricted-panning negative control confirms movement is detected.
 - No actual Raspberry Pi display or Wi-Fi behavior is verified.
 
-`tests/experiment-monitors.sh` is a container-only investigation, not part of the
-image. Xinerama enumeration sees both logical screens there, but its panning
-experiment does not pass the physical-viewport assertions. It is not a working
-replacement for the approved display setup.
+`tests/experiment-monitors.sh` provides optional container-only layout diagnostics.
+The production session uses Qt's Xinerama enumeration and constrained pointer
+tracking; no additional virtual-display driver or browser-output fallback is used.
 
 The emulator script attempts booting the actual image as a Raspberry Pi 3B and
 records serial output in `.cache/emulation/raspi3b-boot.log`. QEMU lacks the real
 Wi-Fi and graphics stack; booting does not establish AP or HDMI functionality.
 The emulator has no external network access and uses a disposable image copy.
+An emulator-only device tree corrects UART mapping and disables the emulated
+watchdog that otherwise causes resets. The image's real-hardware UART and watchdog
+configuration are not changed. The test stops at a serial login or multi-user
+milestone, kernel panic, early exit, or its 300-second deadline.
 
 On hardware, collect diagnostics with:
 

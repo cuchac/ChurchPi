@@ -8,3 +8,5 @@ __pycache__/
 *.img.gz
 *.qcow2
 *.deb
+/release/
+/ci-logs/

@@ -2,9 +2,13 @@
 import json
 import lzma
 from pathlib import Path
-import shutil
+import re
+import selectors
 import subprocess
 import sys
+import time
+
+from qemu_dtb import prepare_dtb
 
 
 source = Path("/input/image")
@@ -30,13 +34,17 @@ boot = table["partitions"][0]
 fat = f"{image}@@{boot['start'] * table.get('sectorsize', 512)}"
 for name in ("kernel8.img", "bcm2710-rpi-3-b.dtb"):
     subprocess.run(["mcopy", "-o", "-i", fat, f"::{name}", str(work / name)], check=True)
+emulator_dtb = work / "bcm2710-rpi-3-b-qemu.dtb"
+prepare_dtb(work / "bcm2710-rpi-3-b.dtb", emulator_dtb)
 command = [
     "qemu-system-aarch64", "-machine", "raspi3b", "-m", "1G", "-smp", "4",
     "-kernel", str(work / "kernel8.img"),
-    "-dtb", str(work / "bcm2710-rpi-3-b.dtb"),
+    "-dtb", str(emulator_dtb),
     "-drive", f"file={image},if=sd,format=raw,snapshot=on",
-    "-append", "console=ttyAMA0,115200 root=/dev/mmcblk0p2 rootwait rw "
-               "systemd.unit=multi-user.target systemd.log_target=console",
+    "-append", "earlycon=pl011,mmio32,0x3f201000 console=ttyAMA0,115200 "
+               "root=/dev/mmcblk0p2 rootwait rw watchdog_disarm=0 "
+               "systemd.unit=multi-user.target systemd.log_target=console "
+               "systemd.show_status=1",
     "-display", "none", "-serial", "stdio", "-no-reboot",
 ]
 initrd = work / "initramfs8"
@@ -45,15 +53,49 @@ if subprocess.run(["mcopy", "-o", "-i", fat, "::initramfs8", str(initrd)],
     command += ["-initrd", str(initrd)]
 print("Running:", " ".join(command), flush=True)
 log = work / "raspi3b-boot.log"
-with log.open("w") as stream:
-    try:
-        result = subprocess.run(command, stdout=stream, stderr=subprocess.STDOUT, timeout=180)
-        print(f"QEMU exited with status {result.returncode}")
-    except subprocess.TimeoutExpired:
-        print("QEMU stopped after the 180-second verification window")
+process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT)
+selector = selectors.DefaultSelector()
+selector.register(process.stdout, selectors.EVENT_READ)
+deadline = time.monotonic() + 300
+booted = False
+reason = "deadline"
+collected = bytearray()
+try:
+    with log.open("wb") as stream:
+        while time.monotonic() < deadline:
+            for key, _ in selector.select(timeout=1):
+                block = key.fileobj.read1(65536)
+                if not block:
+                    continue
+                stream.write(block)
+                stream.flush()
+                collected.extend(block)
+            text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "",
+                          collected.decode(errors="replace"))
+            if "Kernel panic" in text:
+                reason = "kernel panic"
+                break
+            if "churchpi login:" in text or re.search(r"Reached target[^\r\n]*Multi-User", text):
+                booted = True
+                reason = "boot milestone reached"
+                break
+            if process.poll() is not None:
+                reason = f"QEMU exited with status {process.returncode}"
+                break
+finally:
+    selector.close()
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+    process.stdout.close()
+print(f"QEMU verification stopped: {reason}")
 text = log.read_text(errors="replace")
 print(text[-16000:])
-booted = "churchpi login:" in text or "Reached target" in text and "Multi-User" in text
-print(f"ACTUAL_PI_IMAGE_MULTIUSER_BOOT={'PASSED' if booted else 'NOT_VERIFIED'}")
+print(f"ACTUAL_PI_IMAGE_BOOT_MILESTONE={'PASSED' if booted else 'NOT_VERIFIED'}")
 print("Wi-Fi, native HDMI, VNC positioning and Pi graphics remain unverified.")
 sys.exit(0 if booted else 1)

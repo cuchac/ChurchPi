@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Diagnostic experiment only: not installed or enabled in the target image.
-# Check whether Xinerama enumeration and constrained panning can make the
-# approved single-Xorg/native-HDMI architecture work without a new driver.
+# Optional container diagnostics; this script is not installed in the image.
+# Exercise the same Xinerama/constrained-tracking strategy as the target session.
 set -euo pipefail
 mkdir -p /etc/churchpi /usr/local/lib/churchpi /tmp/churchpi-experiment-runtime
 chmod 700 /tmp/churchpi-experiment-runtime
@@ -45,4 +44,4 @@ vnc_pid=$!
 python3 tests/test_vnc.py || true
 QT_XCB_NO_XRANDR=1 python3 /usr/local/lib/churchpi/configure-openlp.py || true
 xrandr --listmonitors
-echo "EXPERIMENT_ONLY: this configuration is not deployed."
+echo "CONTAINER_DIAGNOSTICS_ONLY: real Raspberry Pi KMS remains unverified."

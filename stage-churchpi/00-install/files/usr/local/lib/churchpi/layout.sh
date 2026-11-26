@@ -8,6 +8,9 @@ if [[ -z "$HDMI_OUTPUT" ]]; then
     echo "No connected HDMI output. Native display layout cannot be configured." >&2
     exit 1
 fi
+# Replace only our logical monitors; RandR rejects duplicate monitor definitions.
+xrandr --delmonitor ChurchPi-Control 2>/dev/null || true
+xrandr --delmonitor ChurchPi-HDMI 2>/dev/null || true
 xrandr --output "$HDMI_OUTPUT" --auto --pos 0x0 --primary
 mode="$(xrandr --query | awk -v output="$HDMI_OUTPUT" '
     $1 == output {found=1; next}
@@ -24,6 +27,10 @@ xrandr --fb "${total_width}x${total_height}" \
 xrandr --setmonitor ChurchPi-HDMI "${width}/0x${height}/0+0+0" "$HDMI_OUTPUT"
 xrandr --setmonitor ChurchPi-Control \
     "${CONTROL_WIDTH}/0x${CONTROL_HEIGHT}/0+${width}+0" none
+# Permit input on the off-screen control region without following it on HDMI.
+# Tracking is deliberately limited to the physical scanout, with zero borders.
+xrandr --output "$HDMI_OUTPUT" --pos 0x0 \
+    --panning "${total_width}x${total_height}+0+0/${width}x${height}+0+0/0/0/0/0"
 mkdir -p "${XDG_RUNTIME_DIR:?}/churchpi"
 printf '%s\n' \
     "PHYSICAL_WIDTH=$width" "PHYSICAL_HEIGHT=$height" \

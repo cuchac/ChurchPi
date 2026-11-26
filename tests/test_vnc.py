@@ -3,6 +3,7 @@ import ctypes
 import os
 import socket
 import struct
+import subprocess
 import time
 
 
@@ -58,50 +59,54 @@ with connection:
         ctypes.POINTER(ctypes.c_uint)
     ]
 
-    class Resources(ctypes.Structure):
+    class CrtcEvent(ctypes.Structure):
         _fields_ = [
-            ("timestamp", ctypes.c_ulong), ("config_timestamp", ctypes.c_ulong),
-            ("ncrtc", ctypes.c_int), ("crtcs", ctypes.POINTER(ctypes.c_ulong)),
-            ("noutput", ctypes.c_int), ("outputs", ctypes.POINTER(ctypes.c_ulong)),
-            ("nmode", ctypes.c_int), ("modes", ctypes.c_void_p)
+            ("type", ctypes.c_int), ("serial", ctypes.c_ulong),
+            ("send_event", ctypes.c_int), ("display", ctypes.c_void_p),
+            ("window", ctypes.c_ulong), ("subtype", ctypes.c_int),
+            ("crtc", ctypes.c_ulong), ("mode", ctypes.c_ulong),
+            ("rotation", ctypes.c_ushort), ("x", ctypes.c_int), ("y", ctypes.c_int),
+            ("width", ctypes.c_uint), ("height", ctypes.c_uint)
         ]
 
-    class CrtcInfo(ctypes.Structure):
-        _fields_ = [
-            ("timestamp", ctypes.c_ulong), ("x", ctypes.c_int), ("y", ctypes.c_int),
-            ("width", ctypes.c_uint), ("height", ctypes.c_uint),
-            ("mode", ctypes.c_ulong), ("rotation", ctypes.c_ushort),
-            ("noutput", ctypes.c_int), ("outputs", ctypes.POINTER(ctypes.c_ulong)),
-            ("rotations", ctypes.c_ushort), ("npossible", ctypes.c_int),
-            ("possible", ctypes.POINTER(ctypes.c_ulong))
-        ]
+    class Event(ctypes.Union):
+        _fields_ = [("crtc", CrtcEvent), ("padding", ctypes.c_long * 24)]
 
     randr = ctypes.CDLL("libXrandr.so.2")
-    randr.XRRGetScreenResourcesCurrent.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
-    randr.XRRGetScreenResourcesCurrent.restype = ctypes.POINTER(Resources)
-    randr.XRRGetCrtcInfo.argtypes = [
-        ctypes.c_void_p, ctypes.POINTER(Resources), ctypes.c_ulong
+    randr.XRRQueryExtension.argtypes = [
+        ctypes.c_void_p, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)
     ]
-    randr.XRRGetCrtcInfo.restype = ctypes.POINTER(CrtcInfo)
-    randr.XRRFreeCrtcInfo.argtypes = [ctypes.POINTER(CrtcInfo)]
-    randr.XRRFreeScreenResources.argtypes = [ctypes.POINTER(Resources)]
+    event_base, error_base = ctypes.c_int(), ctypes.c_int()
+    assert randr.XRRQueryExtension(display, ctypes.byref(event_base), ctypes.byref(error_base))
+    randr.XRRSelectInput.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int]
+    randr.XRRSelectInput(display, root, 2)  # RRCrtcChangeNotifyMask
+    x11.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    x11.XPending.argtypes = [ctypes.c_void_p]
+    x11.XNextEvent.argtypes = [ctypes.c_void_p, ctypes.POINTER(Event)]
+    actual_viewport = None
 
     def viewport():
-        resources = randr.XRRGetScreenResourcesCurrent(display, root)
-        active = []
-        for index in range(resources.contents.ncrtc):
-            info = randr.XRRGetCrtcInfo(display, resources, resources.contents.crtcs[index])
-            if info.contents.mode:
-                active.append((info.contents.x, info.contents.y,
-                               info.contents.width, info.contents.height))
-            randr.XRRFreeCrtcInfo(info)
-        randr.XRRFreeScreenResources(resources)
-        return active
+        global actual_viewport
+        x11.XSync(display, 0)
+        while x11.XPending(display):
+            event = Event()
+            x11.XNextEvent(display, ctypes.byref(event))
+            crtc = event.crtc
+            if crtc.type == event_base.value + 1 and crtc.subtype == 0 and crtc.mode:
+                actual_viewport = (crtc.x, crtc.y, crtc.width, crtc.height)
+        return actual_viewport
 
+    # CRTC info replies report the panning area, not the scanout. Force real
+    # mode-change events to establish the actual initial physical scanout.
+    physical_mode = f"{os.environ['PHYSICAL_WIDTH']}x{os.environ['PHYSICAL_HEIGHT']}"
+    for mode in ("1024x576", physical_mode):
+        subprocess.run(["xrandr", "--output", os.environ["HDMI_OUTPUT"],
+                        "--mode", mode, "--pos", "0x0"], check=True)
+        viewport()
     initial_viewport = viewport()
-    assert initial_viewport == [
+    assert initial_viewport == (
         (0, 0, int(os.environ["PHYSICAL_WIDTH"]), int(os.environ["PHYSICAL_HEIGHT"]))
-    ], initial_viewport
+    ), f"SCANOUT_MOVED: {initial_viewport}"
     for x, y in ((100, 100), (0, 0), (width - 1, 0),
                  (width - 1, height - 1), (0, height - 1)):
         connection.sendall(struct.pack("!BBHH", 5, 0, x, y))
@@ -114,7 +119,7 @@ with connection:
                 break
             time.sleep(0.1)
         assert (root_x.value, root_y.value) == expected, (root_x.value, root_y.value, expected)
-        assert viewport() == initial_viewport, "Physical viewport panned into control desktop"
+        assert viewport() == initial_viewport, f"SCANOUT_MOVED: {viewport()}"
     x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
     x11.XCloseDisplay(display)
 print("PASSWORDLESS_VNC_CLIP_POINTER_AND_FIXED_VIEWPORT=PASSED (emulated X server only)")

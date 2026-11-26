@@ -10,6 +10,11 @@
 - Attempt boot verification in an emulator where possible.
 - Keep all required project build sources in Git. Avoid bundling third-party sources or generated artifacts where possible.
 
+### Releases
+
+- Automatically build Raspberry Pi images in GitHub Actions when a version tag is pushed.
+- Publish the built image as an asset of the corresponding GitHub Release.
+
 ### Networking
 
 #### Wi-Fi

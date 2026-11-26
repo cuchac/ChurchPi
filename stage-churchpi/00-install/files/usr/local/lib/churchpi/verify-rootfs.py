@@ -41,7 +41,8 @@ for unit in ("hostapd", "dnsmasq", "nginx", "ssh", "lightdm",
              "systemd-networkd", "churchpi-resolver"):
     result = subprocess.check_output(["systemctl", "is-enabled", unit], text=True).strip()
     assert result == "enabled", f"{unit}: {result}"
-for unit in ("NetworkManager", "networking", "systemd-resolved"):
+for unit in ("NetworkManager", "networking", "systemd-resolved",
+             "systemd-networkd-wait-online"):
     result = subprocess.run(["systemctl", "is-enabled", unit], capture_output=True, text=True)
     assert result.stdout.strip() == "masked", f"{unit} is not masked"
 print("ROOTFS_CONFIGURATION_CHECKS=PASSED (not a boot or hardware test)")

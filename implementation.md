@@ -13,6 +13,8 @@
 | `docker/validation.Dockerfile` | Containerized validation and emulator dependencies |
 | `scripts/test.sh` | Container validation entry point |
 | `scripts/emulate.sh` | Actual-image QEMU boot test entry point |
+| `.github/workflows/release.yml` | Version-tag build, validation and GitHub Release publication |
+| `scripts/ci/` | Hosted-runner preparation, build recovery, release packaging and publication |
 | `tests/` | Configuration, application, display, emulator and hardware checks |
 
 Project-owned sources are tracked in Git. Third-party sources, packages and
@@ -64,6 +66,41 @@ installed under `/usr/local/lib/churchpi/` with executable permissions.
 - Generator and application artifacts are pinned; moving distribution package
   repositories mean builds are not guaranteed to be byte-for-byte reproducible.
 
+### GitHub Actions releases
+
+- Pushing a `v*` tag starts `.github/workflows/release.yml`. Accepted versions use
+  `vMAJOR.MINOR.PATCH`, optionally followed by a prerelease suffix such as `-rc.1`.
+- Both jobs use GitHub-hosted `ubuntu-24.04` runners. GitHub Actions dependencies
+  are pinned to commit SHAs and checkout does not persist Git credentials.
+- The build job has read-only repository permission and a four-hour limit.
+  It checks for at least 40 GiB free space, removing only explicitly listed,
+  unused preinstalled SDK directories when necessary. Cleanup is restricted to
+  GitHub-hosted Linux runners and is never used by the local build command.
+- Container validation runs before the existing Docker/pi-gen build. A fresh
+  container resumes saved volumes once if the known lost-loop-device export
+  error occurs; other build failures are not automatically retried.
+- The exact resulting image must pass SHA-256 verification and the QEMU boot
+  milestone test before release packaging.
+- Packaging produces `churchpi-<tag>-arm64.img.xz`, a package manifest, build/source
+  metadata, release notes and `SHA256SUMS`. The package records the source commit,
+  source pins and image metadata. Individual assets must remain below GitHub's
+  2 GiB limit. Generated release files are excluded from Git.
+- Validated assets pass to a separate publishing job through a short-lived Actions
+  artifact with compression disabled for the already-compressed image.
+- Only the publishing job receives `contents: write`. It verifies all asset
+  checksums, verifies the remote tag still resolves to the packaged source commit,
+  and uses the built-in `GITHUB_TOKEN` through GitHub CLI.
+- Publication creates a draft release, uploads assets, then publishes it only
+  after successful upload. Stable releases are marked latest; prerelease tags
+  create prereleases that are not marked latest.
+  Existing published releases and unrelated user-created drafts are not overwritten.
+  A workflow-owned draft can be resumed after an upload failure.
+- Failure diagnostics are collected and uploaded as a separate Actions artifact.
+  Logs are retained for 14 days; the inter-job release artifact for 7 days.
+- Release notes describe validation boundaries and the intentionally open network,
+  VNC and default SSH credentials. QEMU validation does not certify physical Wi-Fi
+  or HDMI operation.
+
 ## 3. Networking
 
 ### Wi-Fi access point
@@ -98,6 +135,10 @@ through rfkill before starting and restarts after failure.
 - systemd-networkd obtains Ethernet addresses through DHCP.
 - NetworkManager, dhcpcd, legacy networking, systemd-resolved and cloud-init
   network services are masked to prevent competing interface configuration.
+- systemd-networkd-wait-online is disabled and masked after networkd is enabled,
+  so dnsmasq and offline startup do not wait for an external network connection.
+  Provisioning temporarily unmasks it before enabling networkd's linked units,
+  making repeated customization builds safe.
 - Ethernet internet sharing, forwarding and NAT are not implemented.
 - The first-boot `churchpi-resolver.service` installs device-maintenance DNS
   resolvers `1.1.1.1` and `9.9.9.9`. It does not replace the build resolver while
@@ -155,17 +196,24 @@ LightDM automatically logs the `churchpi` user into the custom ChurchPi X11
 session. Xorg uses the Raspberry Pi KMS graphics stack; Openbox manages windows.
 
 `layout.sh` selects the configured HDMI output or the first connected HDMI output
-reported by RandR, then:
+reported by RandR, removes existing ChurchPi logical-monitor definitions so
+session setup is repeatable, then:
 
 1. Places the physical output at `(0, 0)` using its preferred mode.
 2. Extends the framebuffer to include a control region to its right.
-3. Disables panning and creates `ChurchPi-HDMI` and `ChurchPi-Control` logical monitors.
-4. Writes the resulting geometry into `$XDG_RUNTIME_DIR/churchpi/layout.env`.
+3. Creates `ChurchPi-HDMI` and `ChurchPi-Control` logical monitors.
+4. Configures a full-framebuffer cursor area with tracking restricted to the
+   physical output rectangle and zero borders. The pointer can enter the virtual
+   control region without moving the physical scanout from `(0, 0)`.
+5. Writes the resulting geometry into `$XDG_RUNTIME_DIR/churchpi/layout.env`.
 
 The control region defaults to `1280×720`. `configure-openlp.py` requires Qt to
 recognize separate physical and control screens, selects the physical screen
 for native OpenLP presentation, and sets the operator window position.
 `wmctrl` subsequently positions the main application window within the control region.
+The session exports `QT_XCB_NO_XRANDR=1` so Qt 5 uses Xinerama's logical-screen
+enumeration rather than RandR's physical-output enumeration. RandR remains
+enabled in Xorg and continues to configure the display layout.
 
 ### VNC and process lifecycle
 
@@ -178,16 +226,17 @@ for native OpenLP presentation, and sets the operator window position.
   groups when the session ends. OpenLP has its own restart loop.
 - Browser-based VNC access and HDMI browser-based presentation are not implemented.
 
-### Native-layout limitations
+### Native-layout verification
 
-On dummy Xorg, RandR creates both logical monitors, but Qt 5 enumerates only the
-physical screen. VNC offers passwordless access and the configured clipped size,
-but pointer movement is constrained to the physical output. This layout therefore
-does not pass the native-display validation checks.
+Display checks use RandR CRTC-change events, which report actual scanout position
+and mode dimensions. `XRRGetCrtcInfo` is not used as a scanout-size assertion
+because it reports the larger panning area when panning is configured.
 
-`tests/experiment-monitors.sh` is isolated test code, not image configuration.
-Qt's Xinerama fallback enumerates both monitors there, but the constrained-panning
-experiment fails the physical-viewport dimension assertions. No alternative
+The test checks passwordless VNC negotiation, clipped dimensions, pointer movement
+at the control-region corners, and unchanged physical scanout. An unrestricted
+panning negative control must fail the scanout check.
+
+Dummy-Xorg checks do not establish Raspberry Pi KMS behavior. No alternative
 display driver or browser-output fallback is installed.
 
 ## 6. Startup, accounts and maintenance
@@ -221,6 +270,13 @@ traffic is unencrypted. Anyone able to reach these services can control the devi
   unauthenticated display control and WebSocket state.
 - Dummy-Xorg monitor enumeration, VNC no-auth negotiation, clipping, pointer mapping
   and fixed physical viewport.
+- Offline release tests cover tag validation, versioned packaging and checksums,
+  asset-size limits, source-tag matching, publication order, upload failure,
+  existing-release protection and the narrowly scoped loop-device retry.
+- GitHub Actions YAML is validated with containerized actionlint.
+- The actual session helper is exercised as an unprivileged user on dummy Xorg:
+  OpenLP's API must start, its control window must occupy the virtual region,
+  and its visible native presentation window must occupy the physical region.
 
 The container suite runs the independent application test even when native-layout
 checks fail, then returns a failure status if the native layout is unsuccessful.
@@ -232,10 +288,21 @@ decompresses a disposable image copy, pads it to a power-of-two SD size, and ext
 `kernel8.img`, the Raspberry Pi 3B device tree and optional `initramfs8`.
 
 QEMU uses machine `raspi3b`, four CPUs, 1 GB RAM, snapshot-backed SD storage,
-serial console and `multi-user.target`. The verification window is 180 seconds;
-the serial log is stored in `.cache/emulation/raspi3b-boot.log`.
-A login prompt or multi-user target message identifies a boot milestone.
-No external networking is provided.
+serial console and `multi-user.target`. The verification window is 300 seconds;
+the serial log is stored in `.cache/emulation/raspi3b-boot.log`. ANSI terminal
+sequences are removed before milestone detection. A serial login prompt or
+multi-user target identifies a boot milestone; kernel panic is a failure.
+
+An emulator-only device-tree copy assigns the PL011 UART to `serial0`, disables
+its Bluetooth child and disables the emulated BCM2835 watchdog/power-management
+node. Early-console output uses PL011 at `0x3f201000`; the normal console is
+`ttyAMA0`. `watchdog_disarm=0` avoids the initramfs watchdog-disarm operation that
+resets this emulator. The image's firmware settings, device tree and physical
+hardware watchdog configuration remain unchanged.
+
+The emulator stops after a verified milestone, panic, early exit or deadline.
+No external networking is provided. Emulated hardware without a Wi-Fi device
+cannot run hostapd successfully.
 
 ### Hardware verification boundary
 

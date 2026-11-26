@@ -13,10 +13,13 @@ for unit in NetworkManager.service NetworkManager-wait-online.service \
     systemctl mask "$unit"
 done
 # ChurchPi network files take precedence over generic vendor definitions.
-systemctl disable systemd-networkd-wait-online.service 2>/dev/null || true
-systemctl unmask hostapd.service
+systemctl unmask hostapd.service systemd-networkd-wait-online.service
 systemctl enable systemd-networkd.service hostapd.service dnsmasq.service \
     nginx.service ssh.service lightdm.service
+# Enabling networkd also enables wait-online through its Also= relationship.
+# Disable it afterwards so offline DNS startup cannot wait for external connectivity.
+systemctl disable systemd-networkd-wait-online.service
+systemctl mask systemd-networkd-wait-online.service
 systemctl set-default graphical.target
 rm -f /etc/nginx/sites-enabled/default
 ln -sf /etc/nginx/sites-available/churchpi /etc/nginx/sites-enabled/churchpi

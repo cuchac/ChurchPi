@@ -36,7 +36,7 @@ Xorg :99 -config /tmp/churchpi-xorg.conf -noreset -nolisten tcp \
 xorg_pid=$!
 vnc_pid=
 trap '[[ -z "$vnc_pid" ]] || kill "$vnc_pid" 2>/dev/null || true; kill "$xorg_pid" 2>/dev/null || true' EXIT
-export DISPLAY=:99 XDG_RUNTIME_DIR=/tmp/churchpi-runtime
+export DISPLAY=:99 XDG_RUNTIME_DIR=/tmp/churchpi-runtime QT_XCB_NO_XRANDR=1
 for attempt in {1..30}; do
     if xrandr --query >/dev/null 2>&1; then
         break
@@ -68,6 +68,24 @@ if python3 /usr/local/lib/churchpi/configure-openlp.py; then
     echo "DUMMY_XORG_QT_MONITORS=PASSED (Pi hardware still unverified)"
 else
     echo "DUMMY_XORG_QT_MONITORS=FAILED (native-layout gate remains open)"
+    native_status=1
+fi
+# Verify that the scanout detector catches actual panning, not just cursor motion.
+xrandr --output DUMMY0 \
+    --panning "$((PHYSICAL_WIDTH + CONTROL_WIDTH))x${PHYSICAL_HEIGHT}+0+0"
+if python3 tests/test_vnc.py >/tmp/churchpi-negative-control.log 2>&1; then
+    echo "UNRESTRICTED_PANNING_NEGATIVE_CONTROL=FAILED (movement was not detected)"
+    native_status=1
+elif grep -q SCANOUT_MOVED /tmp/churchpi-negative-control.log; then
+    echo "UNRESTRICTED_PANNING_NEGATIVE_CONTROL=PASSED"
+else
+    cat /tmp/churchpi-negative-control.log
+    echo "UNRESTRICTED_PANNING_NEGATIVE_CONTROL=FAILED (unexpected test error)"
+    native_status=1
+fi
+# Restore the production layout after the deliberately broken negative control.
+bash /usr/local/lib/churchpi/layout.sh
+if ! bash tests/native-session.sh; then
     native_status=1
 fi
 exit "$native_status"

@@ -1,0 +1,130 @@
+name: Build and release image
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build and verify ARM64 image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
+    steps:
+      - name: Checkout tagged source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Validate version tag
+        run: python3 scripts/ci/package_release.py validate-tag "$RELEASE_TAG"
+
+      - name: Prepare hosted runner
+        run: bash scripts/ci/prepare-runner.sh
+
+      - name: Run container checks
+        run: |
+          mkdir -p ci-logs
+          bash scripts/test.sh 2>&1 | tee ci-logs/tests.log
+
+      - name: Build image
+        run: bash scripts/ci/build-image.sh
+
+      - name: Select and check image
+        id: image
+        run: |
+          shopt -s nullglob
+          images=(deploy/*.img.xz)
+          if ((${#images[@]} != 1)); then
+            echo "Expected exactly one image on the clean runner." >&2
+            exit 1
+          fi
+          (cd deploy && sha256sum --check SHA256SUMS)
+          echo "path=${images[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Verify image boot
+        env:
+          IMAGE_PATH: ${{ steps.image.outputs.path }}
+        run: bash scripts/emulate.sh "$IMAGE_PATH" 2>&1 | tee ci-logs/boot.log
+
+      - name: Package release assets
+        env:
+          IMAGE_PATH: ${{ steps.image.outputs.path }}
+        run: |
+          SOURCE_COMMIT="$(git rev-parse HEAD)"
+          export SOURCE_COMMIT
+          python3 scripts/ci/package_release.py package "$RELEASE_TAG" "$IMAGE_PATH" release
+
+      - name: Upload verified release assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: churchpi-release
+          path: release/
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Collect diagnostics
+        if: always()
+        run: bash scripts/ci/collect-logs.sh
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: churchpi-diagnostics-${{ github.run_attempt }}
+          path: ci-logs/
+          retention-days: 14
+          if-no-files-found: warn
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
+    steps:
+      - name: Checkout publishing scripts
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Download verified assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: churchpi-release
+          path: release/
+
+      - name: Publish release after verifying checksums and source tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p ci-logs
+          bash scripts/ci/publish-release.sh "$RELEASE_TAG" release 2>&1 | tee ci-logs/publication.log
+
+      - name: Upload publication failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: churchpi-publication-diagnostics-${{ github.run_attempt }}
+          path: ci-logs/
+          retention-days: 14
+          if-no-files-found: warn

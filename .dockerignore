@@ -2,3 +2,5 @@
 deploy
 .git
 __pycache__
+release
+ci-logs
