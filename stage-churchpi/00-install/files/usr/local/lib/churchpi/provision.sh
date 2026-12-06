@@ -15,7 +15,11 @@ done
 # ChurchPi network files take precedence over generic vendor definitions.
 systemctl unmask hostapd.service systemd-networkd-wait-online.service
 systemctl enable systemd-networkd.service hostapd.service dnsmasq.service \
-    nginx.service ssh.service lightdm.service
+    nginx.service ssh.service lightdm.service churchpi-portal.service smbd.service
+systemctl disable nmbd.service 2>/dev/null || true
+chmod 440 /etc/sudoers.d/churchpi-wifi
+visudo -cf /etc/sudoers.d/churchpi-wifi
+python3 /usr/local/lib/churchpi/patch-openlp.py
 # Enabling networkd also enables wait-online through its Also= relationship.
 # Disable it afterwards so offline DNS startup cannot wait for external connectivity.
 systemctl disable systemd-networkd-wait-online.service
@@ -28,6 +32,9 @@ printf '%s:%s\n' "$CHURCHPI_USER" "$CHURCHPI_PASSWORD" | chpasswd
 install -d -o "$CHURCHPI_USER" -g "$CHURCHPI_USER" \
     "/home/$CHURCHPI_USER/.config/OpenLP" \
     "/home/$CHURCHPI_USER/.local/share/openlp/remotes"
+install -d -o "$CHURCHPI_USER" -g "$CHURCHPI_USER" \
+    "/home/$CHURCHPI_USER/media/images" "/home/$CHURCHPI_USER/media/presentations" \
+    "/home/$CHURCHPI_USER/media/videos"
 tmp="$(mktemp)"
 curl --fail --location --retry 3 "$WEB_REMOTE_URL" -o "$tmp"
 printf '%s  %s\n' "$WEB_REMOTE_SHA256" "$tmp" | sha256sum --check -
@@ -42,9 +49,11 @@ runuser -u "$CHURCHPI_USER" -- env QT_QPA_PLATFORM=offscreen \
 
 # Do not distribute shared device identities.
 find /etc/ssh -maxdepth 1 -name 'ssh_host_*' -type f -delete
+bash /usr/local/lib/churchpi/trim-image.sh
 dpkg-query -W -f='${Package}\t${Version}\n' > /etc/churchpi/packages.tsv
 nginx -t
 dnsmasq --test
+testparm -s
 # Keep the builder's resolver intact until all network-dependent steps finish.
 # pi-gen may subsequently refresh resolv.conf while preparing the export.
 # A first-boot unit installs the appliance resolver after the build is complete.

@@ -1,16 +1,19 @@
 # ChurchPi
 
-An offline Raspberry Pi appliance running OpenLP, with an open `churchpi` Wi-Fi AP.
+An offline Raspberry Pi appliance running OpenLP, with a `churchpi` Wi-Fi AP
+(open by default, optionally protected with WPA2).
 
-**Hardware-test image:** the native OpenLP/VNC layout passes container tests.
-Physical Raspberry Pi Wi-Fi, HDMI and performance still require hardware testing.
+**Hardware tested:** basic operation has been successfully verified on a Raspberry Pi.
+Automated checks also cover the OpenLP/VNC layout and application integrations.
 
 ## Security
 
 This project intentionally provides **unauthenticated OpenLP and VNC access on
 every interface**, including Ethernet. SSH is enabled with the publicly known
 credentials **`churchpi` / `churchpi`**. HTTP and VNC are unencrypted.
-Do not connect it to an untrusted network.
+The portal and SMB media share also have no login. A Wi-Fi password protects
+wireless access only, not services reachable through Ethernet.
+Do not connect it to an untrusted network. Change the SSH password for deployment.
 
 ## Specifications
 
@@ -94,16 +97,52 @@ Dependencies are fetched at build time, not bundled in this repository.
 1. Write the image with Raspberry Pi Imager, connect an HDMI monitor, and power on.
    Allow a few minutes for first-boot filesystem and device initialization.
 2. Join open Wi-Fi `churchpi`.
-3. Open `http://churchpi/`, or `http://192.168.50.1:4316/`.
+3. Open the portal at `http://churchpi/` or `http://192.168.50.1/`.
+   Its Remote Control button opens OpenLP Web Remote 1.3.1 in a new tab.
 4. Connect a VNC client to `192.168.50.1:5900` for the operator desktop.
 5. For maintenance: `ssh churchpi@192.168.50.1`.
 
 Web Remote also uses WebSocket port `4317`. DHCP allocation is AP-only; services
 otherwise accept connections on all interfaces. Ethernet clients can use the
-Ethernet IP directly for OpenLP, VNC, and SSH; the fixed hostname redirect requires
-DNS resolution and routing to the AP address.
+Ethernet IP directly for the portal, OpenLP, VNC, SMB, and SSH. The portal's remote
+link uses the current hostname/IP. The fixed DNS record points to the AP address.
 
-The native display setup is experimental. If RandR/Qt cannot create separate
+### Services, settings and media
+
+- Upload a **full OpenLP 3 `.osz` service** through the portal (maximum 512 MiB).
+  Opening it discards unsaved changes in the current service. Lite `.oszl` services
+  and legacy binary service formats are not accepted.
+- Upload an OpenLP **settings export `.conf`** to run its built-in importer.
+  Preferences are backed up in `~/.local/state/churchpi/backups`. OpenLP restarts,
+  interrupting the presentation; ChurchPi reapplies required port, access, data-path
+  and screen settings. A settings export does not contain songs, themes or media.
+- Copy media through **`\\churchpi\media`** (or `\\192.168.50.1\media`).
+  This anonymous read/write share exposes `~/media`, not OpenLP's internal databases.
+  Add copied media to OpenLP using the VNC operator desktop; copying is not an import.
+  LibreOffice Impress and VLC remain installed for presentations and media.
+
+Modern Windows versions can block insecure guest logons and require SMB signing,
+which anonymous SMB cannot provide. Follow your administrator's policy when
+enabling guest access/disabling required signing for this connection. ChurchPi
+does not change Windows settings. If policy forbids guest SMB, use SSH/SFTP instead.
+
+### Wi-Fi password
+
+The portal can enable **WPA2-Personal**, change the password, or restore open mode.
+Use 8–63 printable ASCII characters. Confirming restarts Wi-Fi after a short delay;
+all Wi-Fi clients must reconnect. The setting survives reboots. Existing passwords
+are never displayed. Configure the initial password in a trusted environment:
+the first submission over open Wi-Fi and HTTP is unencrypted.
+
+To recover from a forgotten Wi-Fi password, use Ethernet SSH or a local console:
+
+```sh
+sudo python3 /usr/local/lib/churchpi/wifi.py --reset
+```
+
+This restores open Wi-Fi; it does not change the SSH password or Ethernet access.
+
+If RandR/Qt cannot create separate
 screens, VNC remains available for diagnosis, but OpenLP is not launched onto the
 wrong display. See `~/.local/state/churchpi/session.log`.
 No browser-output fallback is silently enabled.
@@ -127,18 +166,26 @@ smoke test runs a real OpenLP process on an isolated test X server, checks Web
 Remote assets, HTTP control without login, and WebSocket connectivity.
 An additional test launches the actual unprivileged target session on dummy Xorg
 and verifies visible native-presentation and virtual-control window placement.
-Neither replaces real Raspberry Pi KMS testing.
+Physical-device regression steps are documented in `tests/hardware.md`.
+
+Portal/Wi-Fi unit tests validate CSRF, uploads, secrets handling and persistence
+without changing the host's network. Integration tests open services through the
+private OpenLP bridge, reject invalid/future settings exports, and verify built-in
+import followed by automatic restart. Samba is tested with real guest read/write
+from a Linux client. The hardware checklist includes WPA2 association and Windows SMB.
 
 The dummy-Xorg test reports native-monitor recognition separately. A failure
 there does not prove Pi KMS will fail, and is never counted as a successful
 display test. The full test command exits unsuccessfully if the native-layout
 checks fail, but still runs the independent OpenLP API smoke test.
 
-### Current verified results
+### Verification
+
+- Basic Raspberry Pi operation has been successfully verified by the operator.
 
 - The rebuilt SD-card image reaches QEMU's multi-user target with SSH, dnsmasq
   and nginx started. Its compressed-image SHA-256 verifies successfully.
-- Configuration/service tests pass, including live DNS and redirects; emulator
+- Configuration/service tests pass, including live DNS and portal proxying; emulator
   device-tree tests verify UART/watchdog adjustments leave the original untouched.
 - Real OpenLP 3.1.7 starts offline, serves the bundled Web Remote assets, accepts
   unauthenticated display control, and supplies WebSocket state.
@@ -147,15 +194,16 @@ checks fail, but still runs the independent OpenLP API smoke test.
 - The actual target session places the visible native presentation at `(0,0)`
   and the OpenLP control window entirely inside the virtual region.
 - An unrestricted-panning negative control confirms movement is detected.
-- No actual Raspberry Pi display or Wi-Fi behavior is verified.
+- Portal, service upload, built-in settings import/restart, Wi-Fi configuration and
+  SMB guest read/write pass automated tests.
 
 `tests/experiment-monitors.sh` provides optional container-only layout diagnostics.
 The production session uses Qt's Xinerama enumeration and constrained pointer
 tracking; no additional virtual-display driver or browser-output fallback is used.
 
 The emulator script attempts booting the actual image as a Raspberry Pi 3B and
-records serial output in `.cache/emulation/raspi3b-boot.log`. QEMU lacks the real
-Wi-Fi and graphics stack; booting does not establish AP or HDMI functionality.
+records serial output in `.cache/emulation/raspi3b-boot.log`. It checks OS startup
+using an emulated Raspberry Pi 3B.
 The emulator has no external network access and uses a disposable image copy.
 An emulator-only device tree corrects UART mapping and disables the emulated
 watchdog that otherwise causes resets. The image's real-hardware UART and watchdog

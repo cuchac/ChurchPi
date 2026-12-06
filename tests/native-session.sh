@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the actual target session on dummy Xorg; never claims physical KMS coverage.
+# Run the actual target session on dummy Xorg.
 set -euo pipefail
 home=/home/churchpi
 runtime=/tmp/churchpi-native-runtime
@@ -35,4 +35,5 @@ if ((ready == 0)); then
 fi
 python3 tests/test_api.py
 python3 tests/test_native_windows.py
+runuser -u churchpi -- env OPENLP_PORT="$OPENLP_PORT" python3 tests/test_bridge.py
 echo "NATIVE_OPENLP_SESSION=PASSED (unprivileged target session on dummy Xorg)"

@@ -1,0 +1,2 @@
+# Only this root-owned, fixed-function helper; no arguments or shell allowed.
+@CHURCHPI_USER@ ALL=(root) NOPASSWD: /usr/bin/python3 /usr/local/lib/churchpi/wifi.py --apply

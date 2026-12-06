@@ -44,4 +44,4 @@ vnc_pid=$!
 python3 tests/test_vnc.py || true
 QT_XCB_NO_XRANDR=1 python3 /usr/local/lib/churchpi/configure-openlp.py || true
 xrandr --listmonitors
-echo "CONTAINER_DIAGNOSTICS_ONLY: real Raspberry Pi KMS remains unverified."
+echo "CONTAINER_MONITOR_DIAGNOSTICS=COMPLETED"

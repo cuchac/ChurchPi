@@ -4,9 +4,11 @@ import json
 import os
 import sys
 import argparse
+from pathlib import Path
 
 from PyQt5 import QtCore, QtWidgets
 from openlp.core.version import get_version
+from openlp.core.common.json import OpenLPJSONEncoder
 
 
 parser = argparse.ArgumentParser()
@@ -35,10 +37,19 @@ defaults = {
     "songs/status": 1,
     "custom/status": 1,
     "images/status": 1,
+    "presentations/status": 1,
+    "media/status": 1,
 }
 for key, value in defaults.items():
     if not settings.contains(key):
         settings.setValue(key, value)
+# These are appliance invariants, not user preferences. Restore them after import.
+for key in ("core/has run wizard", "core/application version", "core/show splash",
+            "core/update check", "api/update check", "api/ip address", "api/port",
+            "api/websocket port", "api/authentication enabled", "api/download version"):
+    settings.setValue(key, defaults[key])
+settings.setValue("advanced/data path", json.dumps(
+    Path.home() / ".local/share/openlp", cls=OpenLPJSONEncoder))
 settings.sync()
 if args.defaults_only:
     if settings.status() != QtCore.QSettings.NoError:

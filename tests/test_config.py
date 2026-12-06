@@ -1,4 +1,4 @@
-"""Offline configuration and source checks; no Raspberry Pi hardware claimed."""
+"""Offline configuration and source checks."""
 import importlib.util
 import http.client
 import ipaddress
@@ -34,7 +34,7 @@ class ConfigurationTests(unittest.TestCase):
         renderer.render(self.root)
         self.assertFalse(list(self.root.rglob("*.churchpi-template")))
         nginx = (self.root / "etc/nginx/sites-available/churchpi").read_text()
-        self.assertIn("http://churchpi:4316$request_uri", nginx)
+        self.assertIn("proxy_pass http://127.0.0.1:8080", nginx)
         self.assertIn("listen [::]:80", nginx)
         ap = (self.root / "etc/hostapd/hostapd.conf").read_text()
         self.assertIn("ssid=churchpi\n", ap)
@@ -55,7 +55,7 @@ class ConfigurationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             renderer.render(self.root)
 
-    def test_live_http_redirect(self):
+    def test_live_http_proxy(self):
         renderer.render(self.root)
         config = self.root / "nginx-runtime.conf"
         config.write_text(
@@ -67,15 +67,29 @@ class ConfigurationTests(unittest.TestCase):
             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
         )
         self.addCleanup(self.stop_process, process)
+        # A tiny backend verifies that nginx preserves path and Host.
+        import http.server
+        import threading
+
+        class Backend(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(f"{self.path} {self.headers['Host']}".encode())
+
+        backend = http.server.HTTPServer(("127.0.0.1", 8080), Backend)
+        thread = threading.Thread(target=backend.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(backend.server_close)
+        self.addCleanup(backend.shutdown)
         response = None
         for _ in range(50):
             try:
                 connection = http.client.HTTPConnection("127.0.0.1", 80, timeout=1)
-                connection.request("GET", "/stage?test=1")
+                connection.request("GET", "/stage?test=1", headers={"Host": "192.168.50.1"})
                 response = connection.getresponse()
-                self.assertEqual(response.status, 302)
-                self.assertEqual(response.getheader("Location"),
-                                 "http://churchpi:4316/stage?test=1")
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.read(), b"/stage?test=1 192.168.50.1")
                 connection.close()
                 break
             except OSError:
@@ -89,7 +103,12 @@ class ConfigurationTests(unittest.TestCase):
         config = self.root / "dns-runtime.conf"
         config.write_text("\n".join(line for line in full
                                    if line.startswith(("host-record=", "domain-needed",
-                                                       "bogus-priv", "no-resolv"))) + "\n")
+                                                       "bogus-priv", "no-resolv", "no-hosts"))) + "\n")
+        # Model pi-gen's real hosts entry, restoring the container's file afterwards.
+        hosts = Path("/etc/hosts")
+        original_hosts = hosts.read_text()
+        hosts.write_text(original_hosts + "\n127.0.1.1 churchpi\n")
+        self.addCleanup(hosts.write_text, original_hosts)
         process = subprocess.Popen(
             ["dnsmasq", "--no-daemon", "--port=1053", f"--conf-file={config}"],
             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE

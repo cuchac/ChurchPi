@@ -2,5 +2,11 @@ server {
     listen 80 default_server;
     listen [::]:80 default_server;
     server_name _;
-    return 302 http://@CHURCHPI_HOSTNAME@:@OPENLP_PORT@$request_uri;
+    client_max_body_size 513m;
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 180s;
+    }
 }

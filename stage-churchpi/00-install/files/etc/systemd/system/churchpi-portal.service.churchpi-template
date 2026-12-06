@@ -1,0 +1,18 @@
+[Unit]
+Description=ChurchPi offline portal
+After=network.target
+
+[Service]
+User=@CHURCHPI_USER@
+Group=@CHURCHPI_USER@
+Environment=HOME=/home/@CHURCHPI_USER@
+WorkingDirectory=/usr/local/lib/churchpi
+ExecStart=/usr/bin/python3 /usr/local/lib/churchpi/portal.py
+Restart=on-failure
+RestartSec=3
+UMask=0077
+PrivateTmp=yes
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

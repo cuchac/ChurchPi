@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Build-time checks inside the generated root filesystem; not a boot test."""
+"""Build-time configuration checks inside the generated root filesystem."""
 from pathlib import Path
 import ctypes
 import os
@@ -38,11 +38,11 @@ assert (remote / "assets/version.js").is_file(), "Missing offline Web Remote ver
 assert (home / ".config/OpenLP/OpenLP.conf").is_file(), "Missing preseeded OpenLP settings"
 assert not list(Path("/etc/ssh").glob("ssh_host_*_key")), "Shared SSH host keys"
 for unit in ("hostapd", "dnsmasq", "nginx", "ssh", "lightdm",
-             "systemd-networkd", "churchpi-resolver"):
+              "systemd-networkd", "churchpi-resolver", "churchpi-portal", "smbd"):
     result = subprocess.check_output(["systemctl", "is-enabled", unit], text=True).strip()
     assert result == "enabled", f"{unit}: {result}"
 for unit in ("NetworkManager", "networking", "systemd-resolved",
              "systemd-networkd-wait-online"):
     result = subprocess.run(["systemctl", "is-enabled", unit], capture_output=True, text=True)
     assert result.stdout.strip() == "masked", f"{unit} is not masked"
-print("ROOTFS_CONFIGURATION_CHECKS=PASSED (not a boot or hardware test)")
+print("ROOTFS_CONFIGURATION_CHECKS=PASSED")

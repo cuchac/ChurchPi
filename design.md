@@ -8,7 +8,11 @@
 - Support Raspberry Pi 3 and newer models. Do not deliberately exclude older models unless technically necessary.
 - Prefer building on the current machine using Docker containers, without installing build dependencies directly on the host.
 - Attempt boot verification in an emulator where possible.
+- Record successful basic Raspberry Pi hardware operation and identify automated
+  test environments accurately.
 - Keep all required project build sources in Git. Avoid bundling third-party sources or generated artifacts where possible.
+- Remove unnecessary software where possible, but do not reduce functionality
+  for image-size savings. Preserve presentation support.
 
 ### Releases
 
@@ -20,6 +24,9 @@
 #### Wi-Fi
 
 - Configure Wi-Fi as an open access point without a password, with the SSID `churchpi`.
+- Allow enabling, changing and disabling a persistent Wi-Fi password through the
+  web application. Warn before disconnecting clients and provide a local/SSH reset.
+- Wi-Fi security protects wireless access only; Ethernet access remains available.
 - Wi-Fi regulatory compliance is outside the requested scope.
 - Optionally share an Ethernet internet connection over Wi-Fi if this is straightforward to implement.
 
@@ -27,7 +34,23 @@
 
 - Run a DNS server that resolves `churchpi` to the device's IP address for clients connected over Wi-Fi.
 - Make the OpenLP web interface available at `http://churchpi:4316`.
-- Preferably redirect `http://churchpi` to `http://churchpi:4316`.
+- Serve a simple web application at `http://churchpi` instead of redirecting it.
+
+### Web application
+
+- Use a simple scripting language and keep the application lightweight.
+- Provide a prominent link to OpenLP Remote Control that opens in a new window.
+- Allow uploading an OpenLP service file and opening it in the running application.
+- Discard unsaved changes in the current service when opening a valid uploaded service.
+- If technically feasible, allow uploading and applying/importing OpenLP settings,
+  using OpenLP's built-in import functionality. Restart OpenLP automatically after
+  import and preserve the settings necessary for ChurchPi operation.
+
+### File sharing
+
+- Provide an open SMB server exposing a media folder for uploading images,
+  presentations and other files, not the internal OpenLP databases.
+- Windows clients are expected to use the SMB share.
 
 ### Presentation and remote control
 

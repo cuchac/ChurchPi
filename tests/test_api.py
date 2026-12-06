@@ -17,6 +17,8 @@ assert info["websocket_port"] == int(os.environ["OPENLP_WEBSOCKET_PORT"])
 with urlopen(base + "/", timeout=10) as response:
     index = response.read().decode()
 assert "<html" in index.lower()
+with urlopen(base + "/assets/version.js", timeout=10) as response:
+    assert f'"{os.environ["WEB_REMOTE_VERSION"]}"' in response.read().decode()
 assets = re.findall(r'(?:src|href)="([^"]+)"', index)
 for asset in assets:
     if asset.startswith(("http:", "https:", "//", "data:")):

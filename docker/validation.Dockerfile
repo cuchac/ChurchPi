@@ -4,7 +4,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 python3-pyqt5 python3-pyqt5.qtwebengine openlp \
     nginx dnsmasq hostapd openssh-server shellcheck curl ca-certificates unzip \
     xserver-xorg-core xserver-xorg-video-dummy x11-xserver-utils x11vnc \
-    openbox wmctrl dbus-x11 xauth xvfb \
+    openbox wmctrl dbus-x11 xauth xvfb samba smbclient sudo libreoffice-impress \
     qemu-system-arm qemu-utils e2fsprogs fdisk dosfstools \
     && rm -rf /var/lib/apt/lists/*
 RUN apt-get update && apt-get install -y --no-install-recommends mtools \
@@ -17,4 +17,5 @@ RUN . /tmp/churchpi-sources.env && \
     unzip -q /tmp/remote.zip -d /opt/churchpi-web-remote && \
     rm /tmp/remote.zip && useradd --create-home --uid 1000 churchpi
 COPY . /project
+RUN python3 stage-churchpi/00-install/files/usr/local/lib/churchpi/patch-openlp.py
 CMD ["bash", "tests/container.sh"]

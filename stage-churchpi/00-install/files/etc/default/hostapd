@@ -1,1 +1,1 @@
-DAEMON_CONF="/etc/hostapd/hostapd.conf"
+DAEMON_CONF="/run/churchpi-hostapd.conf"

@@ -1,8 +1,7 @@
 # Hardware acceptance checks
 
-These checks require a real Raspberry Pi. Container and emulator results do not
-replace them. Record the model, RAM, monitor resolution, image SHA-256, and result
-for every test.
+Use these regression checks on a real Raspberry Pi. Record the model, RAM,
+monitor resolution, image SHA-256, and result for every test.
 
 ## First boot without internet
 
@@ -12,8 +11,10 @@ for every test.
 4. Join it without a password. Keep the connection if the phone warns that it
    has no internet. Disable VPN/Secure DNS if it bypasses the local DNS server.
 5. Confirm the client obtains an address in `192.168.50.50–200`.
-6. Confirm DNS at `192.168.50.1` resolves `churchpi` to `192.168.50.1`.
-7. Open `http://churchpi/` explicitly. Confirm redirection to port 4316.
+6. Confirm DNS at `192.168.50.1` resolves `churchpi` only to `192.168.50.1`,
+   never to `127.0.1.1`.
+7. Open `http://churchpi/` explicitly. Confirm the portal and its Remote Control
+   link opening port 4316 in a new tab.
 8. Confirm `http://churchpi:4316/stage` and direct IP access work offline.
 9. Confirm there is no first-run wizard or missing Web Remote download.
 
@@ -46,3 +47,21 @@ for every test.
 8. On two independently flashed cards, confirm SSH host-key fingerprints differ.
 9. Collect `/usr/local/lib/churchpi/diagnose.sh` output.
 10. Power off with `sudo poweroff` before removing power.
+
+## Portal, uploads and Wi-Fi security
+
+1. Open a valid full OpenLP 3 `.osz` service from the portal, including images and
+   presentations. Confirm unsaved changes in the old service are discarded without
+   a GUI dialog. Reject an invalid archive without replacing the current service.
+2. Export settings from OpenLP, change an ordinary preference, and import the export
+   through the portal. Confirm backup creation, automatic restart and restoration
+   of that preference. Confirm remote ports and the HDMI/VNC layout still work.
+3. Copy an image, PPTX/ODP and video to `\\churchpi\media` from Windows. Record
+   Windows version and guest/signing policies; do not assume default guest access.
+   Add files in OpenLP and verify presentation and video output on HDMI.
+4. Enable WPA2 in the portal. Confirm warning, disconnection, rejection of a wrong
+   password and successful reconnection with the correct password.
+5. Reboot and confirm WPA2 persists. Change the password, then restore open mode.
+6. Enable WPA2 again and run the documented reset over Ethernet SSH/local console.
+   Confirm Wi-Fi becomes open; SSH and Ethernet access remain unchanged.
+7. Inspect logs and portal responses: passphrases must not appear.

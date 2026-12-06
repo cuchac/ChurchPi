@@ -30,7 +30,8 @@ done
 # Sandbox overrides are for this unprivileged-container test only, never the image.
 runuser -u churchpi -- env DISPLAY=:98 XDG_RUNTIME_DIR=/tmp/churchpi-smoke-runtime \
     QTWEBENGINE_DISABLE_SANDBOX=1 QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu --disable-dev-shm-usage" \
-    openlp --no-error-form --log-level debug >/tmp/churchpi-smoke.log 2>&1 &
+    python3 /usr/local/lib/churchpi/openlp-launch.py \
+    --no-error-form --log-level debug >/tmp/churchpi-smoke.log 2>&1 &
 app_pid=$!
 for attempt in {1..90}; do
     if curl --fail --silent "http://127.0.0.1:$OPENLP_PORT/api/v2/core/system" \
@@ -46,4 +47,4 @@ if [[ ! -s /tmp/churchpi-api.json ]]; then
     exit 1
 fi
 python3 tests/test_api.py
-echo "OPENLP_OFFLINE_SMOKE=PASSED (application/API only, not Pi graphics)"
+echo "OPENLP_OFFLINE_SMOKE=PASSED (application/API)"

@@ -1,0 +1,22 @@
+[global]
+    server role = standalone server
+    workgroup = WORKGROUP
+    security = user
+    map to guest = Bad User
+    guest account = nobody
+    server min protocol = SMB2_02
+    smb ports = 445
+    load printers = no
+    disable spoolss = yes
+    printing = bsd
+    printcap name = /dev/null
+
+[media]
+    path = /home/@CHURCHPI_USER@/media
+    browseable = yes
+    guest ok = yes
+    guest only = yes
+    read only = no
+    force user = @CHURCHPI_USER@
+    create mask = 0664
+    directory mask = 0775

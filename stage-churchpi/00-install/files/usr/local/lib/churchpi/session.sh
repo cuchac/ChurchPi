@@ -44,7 +44,8 @@ if ! python3 /usr/local/lib/churchpi/configure-openlp.py; then
 fi
 (
     while true; do
-        openlp &
+        python3 /usr/local/lib/churchpi/configure-openlp.py
+        python3 /usr/local/lib/churchpi/openlp-launch.py &
         app_pid=$!
         trap 'kill "$app_pid" 2>/dev/null || true; exit' TERM INT
         # Match OpenLP's main window by title; presentation windows are not moved.

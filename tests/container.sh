@@ -7,8 +7,10 @@ while IFS= read -r -d '' script; do
     bash -n "$script"
 done < <(find scripts stage-churchpi tests -name '*.sh' -print0)
 python3 tests/test_config.py
+python3 tests/test_portal.py
 python3 tests/test_qemu_dtb.py
 python3 tests/test_release.py
+bash tests/samba.sh
 echo "Offline static and configuration checks passed."
 native_status=0
 bash tests/graphical.sh || native_status=$?
@@ -17,4 +19,4 @@ if ((native_status != 0)); then
     echo "CONFIGURATION_AND_OFFLINE_API=PASSED; NATIVE_DISPLAY=FAILED"
     exit 1
 fi
-echo "CONTAINER_CHECKS=PASSED (real Raspberry Pi hardware still unverified)"
+echo "CONTAINER_CHECKS=PASSED"

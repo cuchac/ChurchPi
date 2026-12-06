@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ChurchPi</title>
+  <style>
+    body { font: 1.1rem system-ui, sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; color: #17243b; background: #f4f6fa; }
+    section { padding: 1.2rem; margin: 1rem 0; background: white; border-radius: .6rem; }
+    .remote { display: block; padding: 1.5rem; background: #174ca4; color: white; text-align: center; font-size: 1.7rem; border-radius: .6rem; }
+    label { display: block; margin: .8rem 0; }
+    button, input, select { font: inherit; max-width: 100%; }
+    button { padding: .6rem 1rem; }
+    .message { border: 2px solid #174ca4; padding: 1rem; }
+  </style>
+</head>
+<body>
+  <h1>ChurchPi</h1>
+  {% if message %}<p role="status" class="message">{{ message }}</p>{% endif %}
+  <a class="remote" href="{{ remote }}" target="_blank" rel="noopener noreferrer">Open Remote Control ↗</a>
+  <section>
+    <h2>Open a service</h2>
+    <p>Upload a full OpenLP 3 service (.osz), including its media. Maximum 512 MiB.</p>
+    <form method="post" action="/upload/service" enctype="multipart/form-data">
+      <input type="hidden" name="csrf" value="{{ session.csrf }}">
+      <label>Service file <input type="file" name="file" accept=".osz" required></label>
+      <label><input type="checkbox" name="confirm" value="yes" required> Discard unsaved changes in the current service.</label>
+      <button>Upload and open</button>
+    </form>
+  </section>
+  <section>
+    <h2>Import OpenLP settings</h2>
+    <p>Use an OpenLP settings export (.conf). A backup is made first. ChurchPi network and display settings are preserved.</p>
+    <form method="post" action="/upload/settings" enctype="multipart/form-data">
+      <input type="hidden" name="csrf" value="{{ session.csrf }}">
+      <label>Settings file <input type="file" name="file" accept=".conf" required></label>
+      <label><input type="checkbox" name="confirm" value="yes" required> Import settings and restart OpenLP, interrupting the presentation.</label>
+      <button>Import and restart</button>
+    </form>
+  </section>
+  <section>
+    <h2>Media files</h2>
+    <p>SMB share: <strong>\\churchpi\media</strong> (or use the device's IP address).
+      Copy images, presentations and videos here, then add them to OpenLP using the operator desktop.</p>
+    <p>Windows may block guest SMB access or require signing. Follow your administrator's policy;
+      guest access may require changing client settings. Internal OpenLP databases are not shared.</p>
+  </section>
+  <section>
+    <h2>Wi-Fi security</h2>
+    <p>Changing these settings disconnects Wi-Fi clients. The setting persists after reboot.
+      The initial submission over open Wi-Fi and HTTP is unencrypted: configure in a trusted environment.</p>
+    <form method="post" action="/wifi">
+      <input type="hidden" name="csrf" value="{{ session.csrf }}">
+      <label>Security <select name="mode"><option value="secure">WPA2-Personal</option value="open">Open (no password)</option></select></label>
+      <label>New password <input type="password" name="password" maxlength="63" autocomplete="new-password"></label>
+      <p>For WPA2 use 8–63 printable ASCII characters. Leave empty for open mode. Existing passwords are never displayed.</p>
+      <label><input type="checkbox" name="confirm" value="yes" required> Restart Wi-Fi and reconnect with the new settings.</label>
+      <button>Apply Wi-Fi settings</button>
+    </form>
+    <p>Reset through SSH or a local console:
+      <code>sudo python3 /usr/local/lib/churchpi/wifi.py --reset</code></p>
+  </section>
+  <p>OpenLP, VNC, media sharing and this portal have no login. Wi-Fi security does not protect Ethernet access.</p>
+</body>
+</html>

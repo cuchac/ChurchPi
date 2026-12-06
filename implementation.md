@@ -50,6 +50,13 @@ failure; rendering does not traverse pseudo-filesystems or unrelated mounts.
 7. Render templates, provision services and run root-filesystem assertions.
 8. Export the final compressed image and package manifest.
 
+Purge selected unused build-tool packages (`build-essential`, `gcc`, `g++`, `make`,
+`dpkg-dev`, `pkg-config`, `manpages-dev`), debugger, camera applications and RPi
+Connect if installed. Simulate removal first and refuse unexpected removals; do
+not run broad autoremove. Clear package caches and package lists before export. Preserve
+LibreOffice, VLC, QtWebEngine and presentation/media functionality. Do not remove
+dependencies forcibly or trade supported functionality for image-size savings.
+
 The custom stage hooks are executable. Runtime shell and Python helpers are
 installed under `/usr/local/lib/churchpi/` with executable permissions.
 
@@ -97,9 +104,9 @@ installed under `/usr/local/lib/churchpi/` with executable permissions.
   A workflow-owned draft can be resumed after an upload failure.
 - Failure diagnostics are collected and uploaded as a separate Actions artifact.
   Logs are retained for 14 days; the inter-job release artifact for 7 days.
-- Release notes describe validation boundaries and the intentionally open network,
-  VNC and default SSH credentials. QEMU validation does not certify physical Wi-Fi
-  or HDMI operation.
+- Release notes record successful basic Raspberry Pi hardware operation and the
+  automated release checks, together with the open-by-default network, VNC and
+  default SSH credentials. Test messages identify their test environment.
 
 ## 3. Networking
 
@@ -120,6 +127,19 @@ systemd-networkd configures the static AP address without requiring carrier.
 The AP interface does not advertise IPv6 connectivity. hostapd unblocks Wi-Fi
 through rfkill before starting and restarts after failure.
 
+The portal can enable WPA2-Personal (CCMP), change its passphrase, or restore open
+mode. Passphrases contain 8–63 printable ASCII characters. A narrow root-owned
+helper validates input, atomically writes a root-only persistent hostapd override,
+and schedules a delayed hostapd restart so the HTTP response can finish first.
+hostapd reads a root-only generated `/run/churchpi-hostapd.conf`; its start hook
+reconstructs that file from the base template and `/etc/churchpi/wifi.json`.
+The generated file contains a derived PSK rather than the plaintext passphrase.
+The portal never reads back or displays a passphrase. A local/SSH reset command
+restores open mode. Settings survive reboot and repeated template rendering.
+Wi-Fi changes require explicit confirmation and warn that clients must reconnect.
+The initial HTTP submission over an open AP is not encrypted. Services remain
+reachable without application authentication over Ethernet.
+
 ### DHCP and DNS
 
 - dnsmasq provides DHCP and DNS.
@@ -127,7 +147,12 @@ through rfkill before starting and restarts after failure.
 - Wi-Fi clients receive `192.168.50.1` as their DNS server.
 - No internet gateway is advertised to Wi-Fi clients.
 - The DNS host record maps `churchpi` to `192.168.50.1`.
+- `no-hosts` prevents dnsmasq from publishing the operating system's `/etc/hosts`
+  entries, including the loopback hostname entry `127.0.1.1 churchpi`.
+  An A query for `churchpi` returns exactly one address: `192.168.50.1`.
 - DNS listens on all interfaces. Public-domain forwarding is disabled.
+- `no-resolv` disables upstream resolver-file loading; it does not replace
+  `no-hosts` or suppress local hosts-file records.
 - No wildcard domain interception or captive portal is configured.
 
 ### Ethernet and device resolver
@@ -153,9 +178,14 @@ through rfkill before starting and restarts after failure.
 ### Installation and persistent data
 
 - OpenLP package: `3.1.7+ds-1`, selected through `config/sources.env`.
-- Supporting packages include PyQt5, QtWebEngine, Xorg, Openbox, LightDM and x11vnc.
-- Web Remote: `0.9.22`, downloaded during construction and checked against the
-  pinned SHA-256 before extraction.
+- Supporting packages include PyQt5, QtWebEngine, Xorg, Openbox, LightDM, x11vnc,
+  LibreOffice Impress, VLC, Flask, Waitress and Samba.
+- Web Remote: `1.3.1`, downloaded during construction from
+  `https://get.openlp.org/remote/1.3.1/remote-1.3.1.zip`.
+- Web Remote SHA-256:
+  `b573c0cb6888b53c45e3e4f024d1aec607920e56e42314e467d52be61aef7c48`.
+  The archive is verified before extraction; its version and offline client/API
+  compatibility are checked against the installed OpenLP 3.1.7.
 - Web Remote assets: `/home/churchpi/.local/share/openlp/remotes/`.
 - Application data: `/home/churchpi/.local/share/openlp/`.
 - Preferences: `/home/churchpi/.config/OpenLP/OpenLP.conf`.
@@ -169,24 +199,65 @@ through rfkill before starting and restarts after failure.
 - First-run wizard marked complete and application version set to the installed
   version, avoiding the initial upgrade-backup dialog.
 - English language setting; splash screen and update checks disabled.
-- Songs, custom slides and image plugins enabled.
+- Songs, custom slides, image, presentation and media plugins enabled.
 - HTTP API bound to `0.0.0.0:4316`, WebSocket server on port `4317`.
 - Remote authentication disabled.
-- Existing preferences are preserved; display geometry is refreshed for the
-  connected screen layout.
+- Existing preferences are preserved except required appliance settings; display
+  geometry is refreshed for the connected screen layout on every application start.
 
 The web server runs inside OpenLP, not as an independent daemon. If the graphical
 session or native-screen validation prevents OpenLP from starting, its API and
 Web Remote are unavailable even though network services remain operational.
 
-### HTTP redirect
+### Portal and uploads
 
-nginx listens on IPv4 and IPv6 port `80` on all interfaces and returns HTTP `302`
-to `http://churchpi:4316$request_uri`. Paths and query strings are preserved.
-The destination hostname is configured rather than copied from the request Host
-header. Direct AP access is `http://192.168.50.1:4316/`.
+nginx listens on IPv4 and IPv6 port `80` on all interfaces and reverse-proxies to
+a Python Flask application served by Waitress on `127.0.0.1:8080`. It runs as
+`churchpi`, independently of the graphical session, without authentication.
+HTML is local and framework-free. A prominent Remote Control link opens port
+4316 on the current hostname in a new tab (also works with an Ethernet IP).
+No HTTPS endpoint or HTTPS interception is provided.
 
-There is no reverse proxy, HTTPS endpoint or HTTPS interception.
+State-changing requests use POST, a per-session CSRF token and explicit
+confirmation for destructive operations. Uploads are limited to 512 MiB, use
+server-generated storage paths, and are not served as web content. Service ZIP
+files are checked for traversal, symlinks, encryption, oversized expansion and
+OpenLP 3 full-service metadata before replacing the current service. Uploads
+rejected by validation leave the current service unchanged. Free space is checked
+and temporary uploads are removed after processing. Settings uploads must be
+OpenLP `.conf` exports, limited to 4 MiB. Successfully opened service uploads are
+retained for subsequent OpenLP saves/recent-file access.
+
+### Local OpenLP bridge
+
+The session launches OpenLP through a small Python wrapper. A Qt local server
+inside OpenLP accepts bounded JSON requests on a user-private Unix socket.
+Requests run in the Qt GUI thread; there is no externally exposed bridge port,
+GUI click automation or second OpenLP instance. Commands load a service or import
+settings. Valid uploaded services replace the current service, discarding unsaved
+changes without a prompt.
+
+A version-checked source transformation separates OpenLP 3.1.7's existing settings
+import implementation from its file-picker/confirmation dialogs. Both the GUI
+and bridge use this same import implementation, including version upgrades and
+export validation. The bridge reports validation errors without modal dialogs,
+backs up preferences before import, and uses OpenLP's settings-import shutdown
+path. The existing restart loop restarts OpenLP; startup reapplies required
+ChurchPi network, display and local-data settings. Import restarts interrupt
+presentation. Changes are tested against the pinned OpenLP package; unexpected
+upstream source causes installation to fail rather than applying a loose patch.
+The same fail-closed adapter adds an optional headless error path to the native
+service loader: bridge requests receive errors instead of blocking on a modal
+message box; normal GUI loading retains its existing dialogs.
+
+### SMB media sharing
+
+Samba exposes only `/home/churchpi/media` as the guest-readable/writable `media`
+share, forcing file access to `churchpi`. SMB1 is disabled; SMB2/3 are supported.
+Internal OpenLP databases and preferences are not shared. Uploaded media still
+needs to be added to OpenLP's library by the operator. Windows clients may need
+an explicit guest-access/signing policy adjustment; the image does not weaken
+Windows policy automatically or claim anonymous access works with every default.
 
 ## 5. Graphical session and remote desktop
 
@@ -236,14 +307,14 @@ The test checks passwordless VNC negotiation, clipped dimensions, pointer moveme
 at the control-region corners, and unchanged physical scanout. An unrestricted
 panning negative control must fail the scanout check.
 
-Dummy-Xorg checks do not establish Raspberry Pi KMS behavior. No alternative
+Dummy-Xorg checks exercise the configured display strategy. No alternative
 display driver or browser-output fallback is installed.
 
 ## 6. Startup, accounts and maintenance
 
-- systemd enables systemd-networkd, hostapd, dnsmasq, nginx, SSH, LightDM and the
-  first-boot resolver setup. The default target is `graphical.target`.
-- AP, DHCP/DNS and redirects do not depend on OpenLP startup.
+- systemd enables systemd-networkd, hostapd, dnsmasq, nginx, SSH, LightDM, smbd,
+  the portal and the first-boot resolver setup. The default target is `graphical.target`.
+- AP, DHCP/DNS, SMB and the portal do not depend on OpenLP startup.
 - SSH accepts password authentication on all interfaces; root login is disabled.
 - Default account credentials are `churchpi` / `churchpi`.
 - SSH host keys are removed during construction and generated per device by
@@ -263,7 +334,13 @@ traffic is unencrypted. Anyone able to reach these services can control the devi
 
 - Shell syntax, error-level ShellCheck and Python compilation.
 - Template rendering, unknown-variable rejection and bounded filesystem traversal.
-- Network-range consistency, nginx/dnsmasq syntax, live DNS replies and HTTP redirects.
+- Network-range consistency, nginx/dnsmasq syntax, live DNS replies and portal proxy.
+- Portal tests cover CSRF, uploads, validation failures, bridge errors and Wi-Fi
+  confirmation. Bridge integration checks service replacement and built-in settings
+  import/restart. Wi-Fi helper tests cover validation, persistence and reset without
+  changing the host network. Samba configuration and guest file access are checked.
+- DNS regression coverage includes a realistic conflicting `/etc/hosts` entry
+  for `127.0.1.1 churchpi` and requires exactly one AP-address answer.
 - Installed service enablement/masking, root ownership, executable helpers, account
   password, sudo authentication, offline assets, preferences and absent shared SSH keys.
 - Real OpenLP startup on a test X server without internet, Web Remote asset loading,
@@ -304,9 +381,10 @@ The emulator stops after a verified milestone, panic, early exit or deadline.
 No external networking is provided. Emulated hardware without a Wi-Fi device
 cannot run hostapd successfully.
 
-### Hardware verification boundary
+### Hardware verification
 
 `tests/hardware.md` defines checks for Wi-Fi AP operation, DHCP, offline access,
 native HDMI output, remote input, Ethernet services, persistence and device identity.
-Container tests do not establish image boot, and QEMU boot does not establish real
-Wi-Fi, HDMI, graphics acceleration or Raspberry Pi performance.
+Basic operation has been successfully tested on a Raspberry Pi by the operator.
+Container tests cover configuration and application integration; QEMU checks image
+boot. The hardware checklist supports regression testing on physical devices.

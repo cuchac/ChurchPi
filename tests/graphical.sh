@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercise the approved RandR strategy on a dummy Xorg server, not Pi KMS.
+# Exercise the approved RandR strategy on a dummy Xorg server.
 set -euo pipefail
 mkdir -p /etc/churchpi /usr/local/lib/churchpi /tmp/churchpi-runtime
 chmod 700 /tmp/churchpi-runtime
@@ -7,6 +7,7 @@ cp config/*.env /etc/churchpi/
 cp stage-churchpi/00-install/files/usr/local/lib/churchpi/*.py \
     stage-churchpi/00-install/files/usr/local/lib/churchpi/*.sh /usr/local/lib/churchpi/
 chmod +x /usr/local/lib/churchpi/*.sh
+cp -r stage-churchpi/00-install/files/usr/local/lib/churchpi/templates /usr/local/lib/churchpi/
 cat > /tmp/churchpi-xorg.conf <<'EOF'
 Section "Device"
     Identifier "Dummy"
@@ -47,7 +48,7 @@ done
 sed -i 's/^HDMI_OUTPUT=.*/HDMI_OUTPUT=DUMMY0/' /etc/churchpi/settings.env
 if ! bash /usr/local/lib/churchpi/layout.sh; then
     cat /tmp/churchpi-xorg.log
-    echo "DUMMY_XORG_LAYOUT=FAILED (does not establish Pi KMS behavior)"
+    echo "DUMMY_XORG_LAYOUT=FAILED"
     exit 1
 fi
 set -a
@@ -65,7 +66,7 @@ if ! python3 tests/test_vnc.py; then
     native_status=1
 fi
 if python3 /usr/local/lib/churchpi/configure-openlp.py; then
-    echo "DUMMY_XORG_QT_MONITORS=PASSED (Pi hardware still unverified)"
+    echo "DUMMY_XORG_QT_MONITORS=PASSED"
 else
     echo "DUMMY_XORG_QT_MONITORS=FAILED (native-layout gate remains open)"
     native_status=1

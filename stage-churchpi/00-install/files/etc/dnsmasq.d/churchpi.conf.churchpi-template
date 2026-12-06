@@ -5,6 +5,7 @@ dhcp-option=tag:churchpi,option:dns-server,@AP_ADDRESS@
 # Do not advertise a non-functional internet gateway.
 dhcp-option=tag:churchpi,option:router
 host-record=@CHURCHPI_HOSTNAME@,@AP_ADDRESS@
+no-hosts
 domain-needed
 bogus-priv
 # DNS forwarding is unnecessary for the initial offline appliance.
