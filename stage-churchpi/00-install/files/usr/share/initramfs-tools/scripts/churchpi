@@ -1,0 +1,113 @@
+#!/bin/sh
+# initramfs-tools boot implementation: immutable system with real persistent data.
+prereqs() { echo ""; }
+case "${1:-}" in prereqs) prereqs; exit 0 ;; esac
+
+churchpi_device() {
+    case "$1" in
+        UUID=*|PARTUUID=*|LABEL=*) blkid -t "$1" -o device | head -n 1 ;;
+        /dev/*) readlink -f "$1" ;;
+        *) return 1 ;;
+    esac
+}
+
+churchpi_seed() {
+    source="$1"
+    target="$2"
+    if [ ! -d "$target" ]; then
+        rm -rf "${target}.seed"
+        mkdir -p "${target}.seed" || return 1
+        cp -a "$source/." "${target}.seed/" || return 1
+        mv "${target}.seed" "$target" || return 1
+    fi
+}
+
+churchpi_update() {
+    pending="$base/storage/.churchpi-update/pending"
+    [ -f "$pending/READY" ] || return 0
+    echo "ChurchPi: verifying pending system update"
+    (
+        cd "$pending/boot" || exit 1
+        sha256sum -c SHA256SUMS
+    ) || { panic "Pending update checksum failure"; return 1; }
+    mount -o remount,rw "$base/boot" ||
+        { panic "Cannot enable BOOT writes"; return 1; }
+    # The system loop device has not been opened: direct replacement is safe here.
+    cp -R "$pending/boot/." "$base/boot/" ||
+        { panic "System update interrupted; repair BOOT or retry"; return 1; }
+    rm -f "$base/boot/SHA256SUMS"
+    sync
+    mount -o remount,ro "$base/boot" ||
+        { panic "Cannot protect BOOT after update"; return 1; }
+    rm -rf "$pending"
+    sync
+    echo "ChurchPi: update complete; rebooting into matching kernel and system"
+    reboot -f
+    panic "Reboot after system update failed"
+    return 1
+}
+
+mountroot() {
+    modprobe loop || true
+    modprobe squashfs || true
+    modprobe overlay || true
+    modprobe ext4 || true
+    modprobe vfat || true
+    rootdev=""
+    count=0
+    while [ "$count" -lt 120 ]; do
+        rootdev="$(churchpi_device "$ROOT")"
+        [ -b "$rootdev" ] && break
+        sleep 1
+        count=$((count + 1))
+    done
+    [ -b "$rootdev" ] ||
+        { panic "ChurchPi STORAGE device is unavailable"; return 1; }
+    case "$rootdev" in
+        /dev/*2) bootdev="${rootdev%2}1" ;;
+        *) panic "ChurchPi STORAGE must be partition 2"; return 1 ;;
+    esac
+    base=/run/churchpi
+    mkdir -p "$base/boot" "$base/storage" "$base/lower" "$base/volatile"
+    mount -t vfat -o ro "$bootdev" "$base/boot" ||
+        { panic "Cannot mount ChurchPi BOOT"; return 1; }
+    mount -t ext4 -o rw,noatime "$rootdev" "$base/storage" ||
+        { panic "Cannot mount ChurchPi STORAGE"; return 1; }
+    churchpi_update || return 1
+    mount -t squashfs -o ro,loop "$base/boot/SYSTEM.squashfs" "$base/lower" ||
+        { panic "Cannot mount ChurchPi SYSTEM"; return 1; }
+    mount -t tmpfs -o mode=0755,size=128M tmpfs "$base/volatile" ||
+        { panic "Cannot create volatile system layer"; return 1; }
+    mkdir -p "$base/volatile/upper" "$base/volatile/work"
+    mount -t overlay overlay -o \
+        "lowerdir=$base/lower,upperdir=$base/volatile/upper,workdir=$base/volatile/work" \
+        "$rootmnt" || { panic "Cannot mount ChurchPi root"; return 1; }
+    for path in home var/lib/churchpi var/lib/samba etc/ssh var/log; do
+        name="$(echo "$path" | tr / _)"
+        churchpi_seed "$base/lower/$path" "$base/storage/$name" ||
+            { panic "Cannot initialize persistent $path"; return 1; }
+        mkdir -p "$rootmnt/$path"
+        mount --bind "$base/storage/$name" "$rootmnt/$path" ||
+            { panic "Cannot attach persistent $path"; return 1; }
+    done
+    if [ -f "$base/lower/etc/churchpi/settings.env" ]; then
+        . "$base/lower/etc/churchpi/settings.env"
+        remote="home/$CHURCHPI_USER/.local/share/openlp/remotes"
+        mkdir -p "$rootmnt/$remote"
+        mount -o bind "$base/lower/$remote" "$rootmnt/$remote" ||
+            { panic "Cannot attach packaged Web Remote"; return 1; }
+    fi
+    if [ ! -s "$base/storage/machine-id" ]; then
+        tr -d '-' < /proc/sys/kernel/random/uuid > "$base/storage/machine-id.new"
+        mv "$base/storage/machine-id.new" "$base/storage/machine-id"
+        chmod 444 "$base/storage/machine-id"
+    fi
+    mount --bind "$base/storage/machine-id" "$rootmnt/etc/machine-id" ||
+        { panic "Cannot attach device identity"; return 1; }
+    mkdir -p "$rootmnt/storage" "$rootmnt/boot/firmware"
+    mount --bind "$base/storage" "$rootmnt/storage"
+    mount --bind "$base/boot" "$rootmnt/boot/firmware"
+    echo "$rootdev" > "$base/storage-device"
+    sync
+    echo "ChurchPi: immutable system and persistent storage mounted"
+}

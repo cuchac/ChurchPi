@@ -38,7 +38,8 @@ assert (remote / "assets/version.js").is_file(), "Missing offline Web Remote ver
 assert (home / ".config/OpenLP/OpenLP.conf").is_file(), "Missing preseeded OpenLP settings"
 assert not list(Path("/etc/ssh").glob("ssh_host_*_key")), "Shared SSH host keys"
 for unit in ("hostapd", "dnsmasq", "nginx", "ssh", "lightdm",
-              "systemd-networkd", "churchpi-resolver", "churchpi-portal", "smbd"):
+              "systemd-networkd", "churchpi-resolver", "churchpi-portal", "smbd",
+              "churchpi-grow-storage"):
     result = subprocess.check_output(["systemctl", "is-enabled", unit], text=True).strip()
     assert result == "enabled", f"{unit}: {result}"
 for unit in ("NetworkManager", "networking", "systemd-resolved",

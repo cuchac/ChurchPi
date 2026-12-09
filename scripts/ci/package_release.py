@@ -15,6 +15,66 @@ ROOT = Path(__file__).resolve().parents[2]
 TAG_PATTERN = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?")
 MANAGED_MARKER = "<!-- churchpi-managed-release -->"
 ASSET_LIMIT = 2 * 1024**3
+NOTES = """{marker}
+# ChurchPi {tag}
+
+## Highlights
+
+### New image format: read-only system + persistent data
+The card image is now an appliance-style layout instead of a writable Debian root:
+
+| Partition | Size | Contents |
+| --- | --- | --- |
+| **BOOT** (FAT32) | 4 GiB, read-only at runtime | Firmware, kernel, initramfs and `SYSTEM.squashfs` (the whole OS) |
+| **STORAGE** (ext4) | rest of the card (auto-expanded on boot) | OpenLP settings, databases, services, media, Wi-Fi password, SSH keys, logs |
+
+- The OS runs from compressed SquashFS with a small RAM overlay: stray changes
+  disappear on reboot, so a power cut cannot corrupt the system.
+- Your data lives only on STORAGE and survives updates.
+- The build guarantees at least 1 GiB free on BOOT. **Use an 8 GB or larger card
+  (16 GB recommended for media).**
+- **Updating is now a single file:** `{update}` carries the matching
+  firmware, kernel, initramfs and system image. Back up data, copy it to the device and run
+  `sudo /usr/local/lib/churchpi/churchpi-update.sh {update}`. Files are replaced
+  at the next boot, followed by a second restart. Data is untouched. There are no A/B
+  slots or automatic rollback; do not cut power during the update.
+- **Moving from an earlier (writable-root) image requires reflashing** and restoring
+  your OpenLP data. Do not use `apt upgrade` on this system.
+
+### Web portal at `http://churchpi`
+- Replaces the old redirect. Big **Remote Control** button (opens in a new tab).
+- Upload a full OpenLP 3 service (`.osz`) and open it in the running OpenLP.
+- Upload an OpenLP settings export (`.conf`) and import it with OpenLP's built-in
+  importer; OpenLP restarts automatically.
+- Set, change or remove a **WPA2 Wi-Fi password** (resettable over SSH).
+- Fixed a portal start-up failure caused by an empty or damaged session key.
+
+### Other changes
+- Anonymous SMB share `\\\\churchpi\\media` for images, presentations and video.
+- OpenLP Web Remote updated to **1.3.1**.
+- DNS now answers `churchpi` only with the access-point address (no `127.0.1.1`).
+- LibreOffice Impress and VLC included for presentations/media; unused build tools,
+  debugger, camera apps and RPi Connect removed.
+- Resolver configuration is re-applied on every boot.
+- Releases now ship both the full disk image and the update archive.
+
+## Quick start
+Flash `.img.xz` with Raspberry Pi Imager (custom image), join Wi-Fi **churchpi**, open
+**http://churchpi** (fallback **http://192.168.50.1/**).
+
+- VNC: **192.168.50.1:5900**, no password. SSH: **churchpi / churchpi**.
+
+**Security:** OpenLP, VNC, the portal and the SMB share are unauthenticated and SSH uses a
+publicly known password. A Wi-Fi password protects wireless access only, not Ethernet.
+Do not expose the device to untrusted networks.
+
+## Verification
+Basic operation was tested on a Raspberry Pi. Publication requires container tests,
+image checksum verification and a QEMU boot of this exact image.
+
+Source commit: `{commit}`. Architecture: ARM64. See the package manifest and build
+metadata for dependency versions.
+"""
 
 
 def validate_tag(tag):
@@ -26,7 +86,8 @@ def validate_tag(tag):
 def names(tag):
     validate_tag(tag)
     return [f"churchpi-{tag}-arm64.img.xz", f"churchpi-{tag}-packages.tsv",
-            f"churchpi-{tag}-build-info.json", "RELEASE_NOTES.md"]
+            f"churchpi-{tag}-build-info.json", "RELEASE_NOTES.md",
+            f"churchpi-{tag}-update.tar.xz"]
 
 
 def digest(path):
@@ -60,6 +121,13 @@ def package(tag, image, output):
     if (metadata["image_download_sha256"] != actual_digest or
             metadata["image_download_size"] != image.stat().st_size):
         raise ValueError("Image does not match pi-gen export metadata")
+    update = image.parent / "churchpi-update.tar.xz"
+    if metadata.get("churchpi_layout") != 1 or not update.is_file():
+        raise ValueError("Expected immutable layout and matching update archive")
+    if update.stat().st_size >= ASSET_LIMIT:
+        raise ValueError("Update exceeds the 2 GiB GitHub Release asset limit")
+    if metadata.get("update_download_sha256") != digest(update):
+        raise ValueError("Update archive does not match image metadata")
     commit = os.environ.get("SOURCE_COMMIT") or subprocess.check_output(
         ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True
     ).strip()
@@ -68,30 +136,18 @@ def package(tag, image, output):
     if output.exists() and any(output.iterdir()):
         raise ValueError("Refusing to overwrite a non-empty release directory")
     output.mkdir(parents=True, exist_ok=True)
-    image_name, packages_name, metadata_name, notes_name = names(tag)
+    image_name, packages_name, metadata_name, notes_name, update_name = names(tag)
     try:
         os.link(image, output / image_name)
     except OSError:
         shutil.copyfile(image, output / image_name)
     shutil.copyfile(image.parent / "churchpi-packages.tsv", output / packages_name)
+    shutil.copyfile(update, output / update_name)
     metadata.update(image_filename=image_name, version_tag=tag, source_commit=commit,
                     sources=source_pins())
     (output / metadata_name).write_text(json.dumps(metadata, indent=2) + "\n")
-    (output / notes_name).write_text(
-        f"{MANAGED_MARKER}\n# ChurchPi {tag}\n\n"
-        "Flash the `.img.xz` using Raspberry Pi Imager's custom-image option.\n\n"
-        "- Wi-Fi: **churchpi**, open by default; optional WPA2 password in the portal.\n"
-        "- Portal: **http://churchpi** (fallback **http://192.168.50.1/**).\n"
-        "- VNC: **192.168.50.1:5900**, no password.\n"
-        "- SSH: **churchpi / churchpi**.\n\n"
-        "**Security:** OpenLP and VNC are unauthenticated on all interfaces; "
-        "SSH uses a publicly known password. Do not expose the device to untrusted networks.\n\n"
-        "Basic operation has been successfully tested on a Raspberry Pi. "
-        "Publication also requires container tests, image checksum verification and "
-        "a QEMU boot milestone.\n\n"
-        f"Source commit: `{commit}`. Image architecture: ARM64. "
-        "See the package manifest and build metadata for dependency versions.\n"
-    )
+    (output / notes_name).write_text(NOTES.format(
+        marker=MANAGED_MARKER, tag=tag, update=update_name, commit=commit))
     (output / "SHA256SUMS").write_text(
         "".join(f"{digest(output / name)}  {name}\n" for name in names(tag))
     )
@@ -122,6 +178,8 @@ def verify(tag, directory):
         raise ValueError("Release metadata version mismatch")
     if metadata["image_download_sha256"] != checksums[names(tag)[0]]:
         raise ValueError("Release image metadata checksum mismatch")
+    if metadata["update_download_sha256"] != checksums[names(tag)[4]]:
+        raise ValueError("Release update metadata checksum mismatch")
     if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", metadata["source_commit"]):
         raise ValueError("Invalid source commit in release metadata")
     print(f"Verified ChurchPi release assets: {tag}")

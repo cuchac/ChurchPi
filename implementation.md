@@ -48,7 +48,65 @@ failure; rendering does not traverse pseudo-filesystems or unrelated mounts.
 5. Install the pinned OpenLP package and supporting system packages.
 6. Copy the filesystem overlay without preserving host UID/GID ownership.
 7. Render templates, provision services and run root-filesystem assertions.
-8. Export the final compressed image and package manifest.
+8. Convert the exported Debian filesystem into the immutable layout below and
+   export the compressed card image, update archive and package manifest.
+
+### Immutable system and persistent storage
+
+- Partition 1 is exactly 4 GiB FAT32, aligned at 8 MiB, labelled `BOOT`.
+  It contains firmware, kernels, matching initramfs files, device trees, overlays
+  and `SYSTEM.squashfs`. Build and update validation require at least 1 GiB free
+  and reject files reaching FAT32's 4 GiB limit.
+- Partition 2 is ext4, labelled `STORAGE`, initially 512 MiB. A startup service
+  expands this final partition and filesystem to the remaining card space.
+  Cards must be at least 8 GB; 16 GB or larger is recommended.
+- pi-gen remains the Debian builder. A post-export converter reads its finished
+  raw image without modifying it, generates XZ-compressed SquashFS and constructs
+  the two-partition image. It refreshes image checksum/size metadata and exports
+  an update archive with SHA-256 manifest.
+- A custom initramfs-tools boot implementation resolves the data partition from
+  the kernel root argument, mounts the associated first partition read-only,
+  loop-mounts SquashFS read-only and mounts the root as OverlayFS. Its writable
+  layer is tmpfs, bounded to 128 MiB; incidental system changes disappear on reboot.
+- Boot mounts are retained under `/run/churchpi`; BOOT is exposed read-only at
+  `/boot/firmware`, and STORAGE at `/storage`. Missing persistent storage is a
+  boot error, never a fallback to temporary application data.
+- The complete `/home`, `/var/lib/churchpi`, `/var/lib/samba`, `/etc/ssh` and
+  `/var/log` directories are seeded from the system on first boot and bind-mounted
+  from STORAGE before services start. Seeding uses temporary directories followed
+  by rename, so interrupted copies can be retried. SSH configuration and generated
+  host keys persist; general `/etc` and package state do not persist.
+  A per-device machine ID is generated on STORAGE before systemd starts.
+- The packaged Web Remote directory is bind-mounted read-only from the current
+  system over its location in the persistent home. System updates refresh those
+  shipped assets without replacing OpenLP preferences, databases or user media.
+- Wi-Fi state lives at `/var/lib/churchpi/wifi.json`. Shipped settings/source pins
+  remain in the system image so updates refresh appliance defaults and code.
+- The original pi-gen fstab entries and firstboot resize command are replaced.
+  Swap files and OS auto-update timers are disabled. Package installation into
+  the volatile overlay is not an update method.
+- Existing conventional card layouts are not converted in place: the first
+  immutable image requires reflashing and restoring backed-up user data.
+
+### Simple system updates
+
+- `churchpi-update.sh <update.tar.xz>` is a root-only local/SSH maintenance command.
+  Updates can also be performed offline by copying the archive's verified boot
+  payload onto BOOT. There is one system copy and no automatic rollback.
+- The archive contains the matching firmware/kernel/initramfs/SquashFS set and
+  SHA-256 manifest. The updater validates paths, file types, checksums, required
+  files, FAT32 limits, compatibility and available space before writing.
+  Checksums detect corruption; archives must come from a trusted source.
+- Device-specific `cmdline.txt` is preserved on update. Validated payload files
+  and a SHA-256 list are staged in root-only `/storage/.churchpi-update/pending`.
+  A readiness marker is written last. The helper reboots by default.
+- Initramfs applies a pending update before opening the SYSTEM loop device:
+  recheck checksums, remount BOOT writable, replace files, flush, remount read-only,
+  remove the pending update and immediately reboot to load the matching new kernel.
+  The live SquashFS backing file is never overwritten. This involves two restarts.
+  STORAGE is never formatted or replaced. OpenLP controls database migrations.
+- Power loss during file replacement can require repairing BOOT externally.
+  Back up STORAGE before updating. There are no A/B slots or atomic multi-file updates.
 
 Purge selected unused build-tool packages (`build-essential`, `gcc`, `g++`, `make`,
 `dpkg-dev`, `pkg-config`, `manpages-dev`), debugger, camera applications and RPi
@@ -63,6 +121,8 @@ installed under `/usr/local/lib/churchpi/` with executable permissions.
 ### Resume and artifacts
 
 - The build container is named `churchpi-pigen` and preserved for diagnostics.
+- `CHURCHPI_BUILD_CONTAINER` can select an isolated named builder while preserving
+  an existing build container and its volumes.
 - `CONTINUE=1` reuses its build volumes only when it is stopped and the saved
   image configuration, settings and source pins match the current inputs.
 - Only base stages with completed-stage log entries and existing root filesystems
@@ -88,10 +148,15 @@ installed under `/usr/local/lib/churchpi/` with executable permissions.
   error occurs; other build failures are not automatically retried.
 - The exact resulting image must pass SHA-256 verification and the QEMU boot
   milestone test before release packaging.
-- Packaging produces `churchpi-<tag>-arm64.img.xz`, a package manifest, build/source
+- Packaging produces `churchpi-<tag>-arm64.img.xz` and the matching
+  `churchpi-<tag>-update.tar.xz`, a package manifest, build/source
   metadata, release notes and `SHA256SUMS`. The package records the source commit,
   source pins and image metadata. Individual assets must remain below GitHub's
   2 GiB limit. Generated release files are excluded from Git.
+- Both payloads originate from the same image build. Packaging requires the
+  immutable-layout metadata and verifies the update archive's checksum against
+  that metadata. The existing artifact-transfer and publishing jobs include both
+  files; a missing or mismatched update archive fails the release.
 - Validated assets pass to a separate publishing job through a short-lived Actions
   artifact with compression disabled for the already-compressed image.
 - Only the publishing job receives `contents: write`. It verifies all asset
@@ -132,7 +197,7 @@ mode. Passphrases contain 8–63 printable ASCII characters. A narrow root-owned
 helper validates input, atomically writes a root-only persistent hostapd override,
 and schedules a delayed hostapd restart so the HTTP response can finish first.
 hostapd reads a root-only generated `/run/churchpi-hostapd.conf`; its start hook
-reconstructs that file from the base template and `/etc/churchpi/wifi.json`.
+reconstructs that file from the base template and `/var/lib/churchpi/wifi.json`.
 The generated file contains a derived PSK rather than the plaintext passphrase.
 The portal never reads back or displays a passphrase. A local/SSH reset command
 restores open mode. Settings survive reboot and repeated template rendering.
@@ -165,7 +230,7 @@ reachable without application authentication over Ethernet.
   Provisioning temporarily unmasks it before enabling networkd's linked units,
   making repeated customization builds safe.
 - Ethernet internet sharing, forwarding and NAT are not implemented.
-- The first-boot `churchpi-resolver.service` installs device-maintenance DNS
+- `churchpi-resolver.service` runs at every boot (`/etc` is volatile) and installs device-maintenance DNS
   resolvers `1.1.1.1` and `9.9.9.9`. It does not replace the build resolver while
   packages or Web Remote assets are being downloaded.
 - The fixed `churchpi` DNS record remains the AP address. Ethernet clients without
@@ -189,7 +254,7 @@ reachable without application authentication over Ethernet.
 - Web Remote assets: `/home/churchpi/.local/share/openlp/remotes/`.
 - Application data: `/home/churchpi/.local/share/openlp/`.
 - Preferences: `/home/churchpi/.config/OpenLP/OpenLP.conf`.
-- Data and settings reside on the writable root filesystem and persist across boots.
+- Data and settings reside on STORAGE through the persistent home bind mount.
 - No licensed worship content is included.
 
 ### Application configuration
@@ -323,7 +388,7 @@ display driver or browser-output fallback is installed.
 ## 6. Startup, accounts and maintenance
 
 - systemd enables systemd-networkd, hostapd, dnsmasq, nginx, SSH, LightDM, smbd,
-  the portal and the first-boot resolver setup. The default target is `graphical.target`.
+  the portal and the boot-time resolver setup. The default target is `graphical.target`.
 - AP, DHCP/DNS, SMB and the portal do not depend on OpenLP startup.
 - SSH accepts password authentication on all interfaces; root login is disabled.
 - Default account credentials are `churchpi` / `churchpi`.

@@ -65,3 +65,17 @@ monitor resolution, image SHA-256, and result for every test.
 6. Enable WPA2 again and run the documented reset over Ethernet SSH/local console.
    Confirm Wi-Fi becomes open; SSH and Ethernet access remain unchanged.
 7. Inspect logs and portal responses: passphrases must not appear.
+
+## Immutable layout and update regression
+
+1. Verify BOOT is 4 GiB with at least 1 GiB free and is mounted read-only.
+   Verify `/` is OverlayFS over read-only SquashFS and `/storage` is ext4.
+2. Verify STORAGE expands to the card's remaining space on first boot.
+3. Change OpenLP preferences, add content/media, set a Wi-Fi password and record
+   the machine ID and SSH host-key fingerprints. Reboot and confirm persistence.
+4. Create an incidental test file under `/etc`, reboot, and confirm it disappears.
+5. Back up STORAGE, stage a trusted update and observe both restarts. Confirm
+   the new system starts, BOOT is read-only again, and the data/identity from step 3
+   are unchanged.
+6. Submit a corrupted update archive and confirm it is rejected before reboot or
+   modification of BOOT. Power-loss tests require a disposable card and recovery copy.

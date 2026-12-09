@@ -2,7 +2,6 @@
 Description=Install ChurchPi device resolver configuration
 Before=network-pre.target
 Wants=network-pre.target
-ConditionPathExists=!/var/lib/churchpi/resolver-configured
 
 [Service]
 Type=oneshot

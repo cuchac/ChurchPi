@@ -5,6 +5,17 @@ source /etc/churchpi/sources.env
 export OPENLP_PORT OPENLP_WEBSOCKET_PORT WEB_REMOTE_VERSION
 
 chmod 755 /usr/local/lib/churchpi/*.sh /usr/local/lib/churchpi/*.py
+chmod 755 /etc/initramfs-tools/hooks/churchpi \
+    /usr/share/initramfs-tools/scripts/churchpi
+install -d /var/lib/churchpi /var/lib/samba /storage
+printf '%s\n' '# Root, BOOT and STORAGE are mounted by the ChurchPi initramfs.' > /etc/fstab
+for unit in rpi-swap.service rpi-resize-swap-file.service var-swap.swap \
+    dphys-swapfile.service apt-daily.timer \
+    apt-daily-upgrade.timer; do
+    systemctl mask "$unit"
+done
+rm -f /var/swap
+systemctl enable churchpi-grow-storage.service
 for unit in NetworkManager.service NetworkManager-wait-online.service \
     dhcpcd.service networking.service systemd-resolved.service \
     rpi-connect.service userconfig.service cloud-init-local.service \

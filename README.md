@@ -13,7 +13,8 @@ every interface**, including Ethernet. SSH is enabled with the publicly known
 credentials **`churchpi` / `churchpi`**. HTTP and VNC are unencrypted.
 The portal and SMB media share also have no login. A Wi-Fi password protects
 wireless access only, not services reachable through Ethernet.
-Do not connect it to an untrusted network. Change the SSH password for deployment.
+Do not connect it to an untrusted network. SSH authorized keys in the persistent
+home directory and SSH configuration can be used to restrict maintenance access.
 
 ## Specifications
 
@@ -39,6 +40,8 @@ The build uses privileged containers and may register QEMU/binfmt handlers in th
 host kernel. It installs no build packages directly on the host.
 Artifacts are copied to `deploy/`. Use Raspberry Pi Imager's custom-image option
 to write the `.img.xz` to a card.
+
+Use an **8 GB or larger card**, preferably **16 GB or larger** for media.
 
 The named container `churchpi-pigen` is preserved for debugging. If a build fails,
 inspect its logs before deciding whether to resume or remove it. To resume:
@@ -76,6 +79,8 @@ Release downloads include:
 - `churchpi-v0.1.0-packages.tsv` — installed package versions.
 - `churchpi-v0.1.0-build-info.json` — source commit, dependency pins and image metadata.
 - `RELEASE_NOTES.md` — connection instructions and security/validation caveats.
+- `churchpi-vVERSION-update.tar.xz` — matching whole-system update for the
+  immutable layout.
 
 Stable releases are marked latest; prereleases are not. Assets are uploaded to a
 draft first, which is published only after upload succeeds. Reruns can resume a
@@ -142,6 +147,51 @@ sudo python3 /usr/local/lib/churchpi/wifi.py --reset
 
 This restores open Wi-Fi; it does not change the SSH password or Ethernet access.
 
+## Read-only system and updates
+
+The image has two partitions:
+
+| Partition | Size | Purpose |
+| --- | --- | --- |
+| BOOT, FAT32 | 4 GiB | Firmware, kernels, initramfs and `SYSTEM.squashfs`; read-only during normal operation |
+| STORAGE, ext4 | Remaining card space | Persistent application data, configuration and media |
+
+The build requires at least **1 GiB free on BOOT**. STORAGE starts small in the
+download and expands automatically at boot. The system uses a volatile, bounded
+RAM overlay: ordinary system changes disappear after reboot. The complete `/home`,
+`/var/lib/churchpi`, `/var/lib/samba`, `/etc/ssh` and `/var/log` directories and
+the device machine ID are persistent. General `/etc` changes, including account
+database/password changes, are volatile. Do not use `apt upgrade` to update this
+appliance.
+Packaged Web Remote assets are mounted read-only from the current system over
+their home-directory location so that system updates refresh the web client too.
+
+**Moving from the previous writable-root image requires reflashing.** Back up
+OpenLP's data and preferences and restore them afterwards; the new layout does
+not repartition an existing installation in place.
+
+For subsequent updates, copy a trusted release update archive onto STORAGE,
+back up data, verify the release checksums, and run:
+
+```sh
+sudo /usr/local/lib/churchpi/churchpi-update.sh /home/churchpi/churchpi-vVERSION-update.tar.xz
+```
+
+The helper verifies the payload and stages it on STORAGE. At the next boot,
+initramfs replaces BOOT files before opening the system image, then restarts
+again to load the matching new kernel. Expect **two restarts**. The device's
+partition-specific `cmdline.txt` and STORAGE data are preserved.
+
+There is **one system copy, no A/B slots and no automatic rollback**. Keep power
+connected during replacement. A power failure during writing may require repairing
+BOOT from another computer. Checksums detect corruption, not an untrusted publisher.
+OpenLP database upgrades may require restoring a backup to return to an older version.
+
+Offline updates are also possible: shut down, mount BOOT on another computer and
+replace its files with the verified update archive's `boot/` payload, preserving
+the existing `cmdline.txt`. Never overwrite the active `SYSTEM.squashfs` while
+ChurchPi is running.
+
 If RandR/Qt cannot create separate
 screens, VNC remains available for diagnosis, but OpenLP is not launched onto the
 wrong display. See `~/.local/state/churchpi/session.log`.
@@ -177,6 +227,9 @@ The portal also runs as an unprivileged Waitress subprocess in HTTP tests coveri
 persistent browser sessions, concurrent initialization and recovery from damaged
 session-key files. The private key is preserved across restarts; an invalid key
 is regenerated automatically and browsers receive a fresh session on the next load.
+An additional privileged, network-isolated container exercises real FAT32/ext4,
+SquashFS and OverlayFS mounts, the 4 GiB partition size, persistent data across
+remounts, online STORAGE growth and a staged system replacement.
 
 The dummy-Xorg test reports native-monitor recognition separately. A failure
 there does not prove Pi KMS will fail, and is never counted as a successful

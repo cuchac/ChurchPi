@@ -10,7 +10,7 @@ import sys
 import tempfile
 import uuid
 
-STATE = Path("/etc/churchpi/wifi.json")
+STATE = Path("/var/lib/churchpi/wifi.json")
 BASE = Path("/etc/hostapd/hostapd.conf")
 RUNTIME = Path("/run/churchpi-hostapd.conf")
 

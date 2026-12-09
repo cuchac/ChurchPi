@@ -13,11 +13,21 @@
 - Keep all required project build sources in Git. Avoid bundling third-party sources or generated artifacts where possible.
 - Remove unnecessary software where possible, but do not reduce functionality
   for image-size savings. Preserve presentation support.
+- Use a read-only system image and a separate writable partition for persistent
+  OpenLP settings, databases, services, media and device configuration.
+- Reserve a 4 GiB FAT32 boot partition with at least 1 GiB free in built images;
+  use the remaining card space for an automatically expanded ext4 data partition.
+- Support simple whole-system file replacement updates without A/B slots.
+  Keep persistent data during updates; power-loss recovery during replacement
+  may require repairing the boot partition.
+- Require at least an 8 GB card and recommend 16 GB or larger for media.
 
 ### Releases
 
 - Automatically build Raspberry Pi images in GitHub Actions when a version tag is pushed.
 - Publish the built image as an asset of the corresponding GitHub Release.
+- Build and publish both the complete disk image and a matching system-update
+  archive for every version, with checksums.
 
 ### Networking
 

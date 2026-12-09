@@ -6,6 +6,7 @@ if (($#)); then
 fi
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT/config/sources.env"
+BUILD_CONTAINER="${CHURCHPI_BUILD_CONTAINER:-churchpi-pigen}"
 UPSTREAM="$ROOT/.cache/pi-gen"
 
 command -v docker >/dev/null
@@ -34,7 +35,7 @@ if [[ "$(git -C "$UPSTREAM" rev-parse HEAD)" != "$PI_GEN_REVISION" ]]; then
     git -C "$UPSTREAM" checkout --detach "$PI_GEN_REVISION"
 fi
 if [[ "${CONTINUE:-0}" == 1 ]]; then
-    if [[ "$(docker inspect -f '{{.State.Running}}' churchpi-pigen)" != false ]]; then
+    if [[ "$(docker inspect -f '{{.State.Running}}' "$BUILD_CONTAINER")" != false ]]; then
         echo "Refusing to resume a running build." >&2
         exit 1
     fi
@@ -45,7 +46,7 @@ if [[ "${CONTINUE:-0}" == 1 ]]; then
         exit 1
     fi
     # Reuse only fully completed base stages. Never skip the ChurchPi stage.
-    completed="$(docker run --rm --volumes-from churchpi-pigen --entrypoint bash pi-gen -ec '
+    completed="$(docker run --rm --volumes-from "$BUILD_CONTAINER" --entrypoint bash pi-gen -ec '
         for stage in stage0 stage1 stage2; do
             if [ -d "/pi-gen/work/churchpi/$stage/rootfs" ] &&
                grep -Eq " End /pi-gen/${stage}$" /pi-gen/work/churchpi/build.log; then
@@ -64,6 +65,7 @@ if [[ "${CONTINUE:-0}" == 1 ]]; then
 fi
 mkdir -p "$UPSTREAM/churchpi" "$UPSTREAM/stage-churchpi"
 cp "$ROOT/config/"*.env "$UPSTREAM/churchpi/"
+install -m 755 "$ROOT/scripts/convert-image.sh" "$UPSTREAM/churchpi/convert-image.sh"
 cp -a "$ROOT/stage-churchpi/." "$UPSTREAM/stage-churchpi/"
 chmod +x "$UPSTREAM/stage-churchpi/prerun.sh" \
     "$UPSTREAM/stage-churchpi/00-install/"*-run.sh
@@ -85,7 +87,7 @@ if [[ -e "$UPSTREAM/postrun.sh" ]] && \
     exit 1
 fi
 install -m 755 "$ROOT/scripts/pi-gen-postrun.sh" "$UPSTREAM/postrun.sh"
-export CONTAINER_NAME=churchpi-pigen
+export CONTAINER_NAME="$BUILD_CONTAINER"
 export PRESERVE_CONTAINER=1
 export GIT_HASH="$PI_GEN_REVISION"
 # Keep runtime code in the current project rather than a stale image layer on resume.
@@ -99,6 +101,7 @@ cp -a "$UPSTREAM/deploy/." "$ROOT/deploy/"
 (
     cd "$ROOT/deploy"
     sha256sum ./*.img.xz > SHA256SUMS
+    sha256sum churchpi-update.tar.xz >> SHA256SUMS
 )
 cp "$ROOT/config/sources.env" "$ROOT/deploy/sources.env"
 echo "Artifacts: $ROOT/deploy"

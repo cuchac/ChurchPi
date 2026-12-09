@@ -1,4 +1,4 @@
-"""Best-effort boot of the actual Pi image; never claims Wi-Fi/HDMI verification."""
+"""Boot the actual immutable Pi image on QEMU's Raspberry Pi 3B."""
 import json
 import lzma
 from pathlib import Path
@@ -42,7 +42,7 @@ command = [
     "-dtb", str(emulator_dtb),
     "-drive", f"file={image},if=sd,format=raw,snapshot=on",
     "-append", "earlycon=pl011,mmio32,0x3f201000 console=ttyAMA0,115200 "
-               "root=/dev/mmcblk0p2 rootwait rw watchdog_disarm=0 "
+                "root=/dev/mmcblk0p2 boot=churchpi rootwait watchdog_disarm=0 "
                "systemd.unit=multi-user.target systemd.log_target=console "
                "systemd.show_status=1",
     "-display", "none", "-serial", "stdio", "-no-reboot",
@@ -77,6 +77,9 @@ try:
                 reason = "kernel panic"
                 break
             if "churchpi login:" in text or re.search(r"Reached target[^\r\n]*Multi-User", text):
+                if "ChurchPi: immutable system and persistent storage mounted" not in text:
+                    reason = "boot reached without immutable-root confirmation"
+                    break
                 booted = True
                 reason = "boot milestone reached"
                 break

@@ -5,7 +5,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     nginx dnsmasq hostapd openssh-server shellcheck curl ca-certificates unzip \
     xserver-xorg-core xserver-xorg-video-dummy x11-xserver-utils x11vnc \
     openbox wmctrl dbus-x11 xauth xvfb samba smbclient sudo libreoffice-impress \
-    qemu-system-arm qemu-utils e2fsprogs fdisk dosfstools \
+    qemu-system-arm qemu-utils e2fsprogs fdisk dosfstools squashfs-tools \
+    initramfs-tools busybox cloud-guest-utils rsync xz-utils \
     && rm -rf /var/lib/apt/lists/*
 RUN apt-get update && apt-get install -y --no-install-recommends mtools \
     && rm -rf /var/lib/apt/lists/*

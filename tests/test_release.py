@@ -34,8 +34,11 @@ class ReleaseTests(unittest.TestCase):
             "extract_sha256": "b" * 64,
             "kernel_version": "test",
             "debian_version": "13 (trixie)",
+            "churchpi_layout": 1,
+            "update_download_sha256": hashlib.sha256(b"synthetic update fixture").hexdigest(),
         }))
         (self.root / "churchpi-packages.tsv").write_text("openlp\t3.1.7+ds-1\n")
+        (self.root / "churchpi-update.tar.xz").write_bytes(b"synthetic update fixture")
         self.output = self.root / "release"
         self.environment = patch.dict(os.environ, SOURCE_COMMIT=COMMIT)
         self.environment.start()
