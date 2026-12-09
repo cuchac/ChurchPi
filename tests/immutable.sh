@@ -2,6 +2,10 @@
 # Privileged, isolated filesystem test: synthetic system, real 4 GiB BOOT layout.
 set -euo pipefail
 work="$(mktemp -d)"
+# Hosted runners may not expose loop nodes created after container start; mount -o loop
+# (used by the initramfs script) and losetup need them. Create any that are missing.
+[[ -e /dev/loop-control ]] || mknod /dev/loop-control c 10 237
+for n in $(seq 0 31); do [[ -b /dev/loop$n ]] || mknod /dev/loop$n b 7 "$n"; done
 loop=
 source_loop=
 cleanup_mounts() {
@@ -19,6 +23,12 @@ cleanup() {
     [[ -z "$loop" ]] || losetup -d "$loop"
     rm -rf "$work"
 }
+diagnose() {
+    echo "IMMUTABLE_TEST_FAILED at line $1 (exit $2)" >&2
+    uname -r >&2; losetup -a >&2 || true; grep -E 'squashfs|overlay|ext4|vfat' /proc/filesystems >&2 || true
+    dmesg 2>/dev/null | tail -15 >&2 || true
+}
+trap 'diagnose "$LINENO" "$?"' ERR
 trap cleanup EXIT
 attach() {
     local name="$1" file="$2" device part major minor free
