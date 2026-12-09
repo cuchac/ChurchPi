@@ -173,6 +173,10 @@ without changing the host's network. Integration tests open services through the
 private OpenLP bridge, reject invalid/future settings exports, and verify built-in
 import followed by automatic restart. Samba is tested with real guest read/write
 from a Linux client. The hardware checklist includes WPA2 association and Windows SMB.
+The portal also runs as an unprivileged Waitress subprocess in HTTP tests covering
+persistent browser sessions, concurrent initialization and recovery from damaged
+session-key files. The private key is preserved across restarts; an invalid key
+is regenerated automatically and browsers receive a fresh session on the next load.
 
 The dummy-Xorg test reports native-monitor recognition separately. A failure
 there does not prove Pi KMS will fail, and is never counted as a successful

@@ -8,6 +8,7 @@ while IFS= read -r -d '' script; do
 done < <(find scripts stage-churchpi tests -name '*.sh' -print0)
 python3 tests/test_config.py
 python3 tests/test_portal.py
+runuser -u churchpi -- python3 tests/test_portal_runtime.py
 python3 tests/test_qemu_dtb.py
 python3 tests/test_release.py
 bash tests/samba.sh

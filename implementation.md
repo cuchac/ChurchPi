@@ -218,6 +218,16 @@ HTML is local and framework-free. A prominent Remote Control link opens port
 4316 on the current hostname in a new tab (also works with an Ethernet IP).
 No HTTPS endpoint or HTTPS interception is provided.
 
+The Flask session secret is a persistent, randomly generated 32-byte key at
+`~/.local/state/churchpi/portal.key`. The state directory has mode `0700`; the
+key and its advisory lock file have mode `0600`. Startup holds an exclusive
+file lock while reading or creating the key. A missing, empty or incorrectly
+sized key is replaced using a same-directory temporary file, file fsync, atomic
+rename and directory fsync. Valid keys are reused across restarts. Replacing an
+invalid key invalidates existing browser sessions; the next page load creates
+a fresh session. Filesystem failures stop startup rather than serving requests
+without a usable secret.
+
 State-changing requests use POST, a per-session CSRF token and explicit
 confirmation for destructive operations. Uploads are limited to 512 MiB, use
 server-generated storage paths, and are not served as web content. Service ZIP
@@ -339,6 +349,10 @@ traffic is unencrypted. Anyone able to reach these services can control the devi
   confirmation. Bridge integration checks service replacement and built-in settings
   import/restart. Wi-Fi helper tests cover validation, persistence and reset without
   changing the host network. Samba configuration and guest file access are checked.
+- A real Waitress subprocess runs as the unprivileged graphical user in container
+  tests. HTTP requests verify session/CSRF operation, session persistence across
+  restarts and recovery from empty, truncated and oversized secret-key files.
+  Concurrent application initialization must produce one shared persistent key.
 - DNS regression coverage includes a realistic conflicting `/etc/hosts` entry
   for `127.0.1.1 churchpi` and requires exactly one AP-address answer.
 - Installed service enablement/masking, root ownership, executable helpers, account

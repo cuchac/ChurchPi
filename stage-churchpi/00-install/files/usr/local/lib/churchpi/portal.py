@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Offline ChurchPi portal. No shell execution or network-facing privileged API."""
 import hmac
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -25,6 +26,38 @@ UPLOADS = STATE / "uploads"
 operation_lock = threading.Lock()
 
 
+def session_key(state):
+    """Reuse a valid key; publish new keys atomically under a process-safe lock."""
+    key = state / "portal.key"
+    with (state / "portal.key.lock").open("a+b") as lock:
+        os.fchmod(lock.fileno(), 0o600)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            with key.open("rb") as stream:
+                value = stream.read(33)
+        except FileNotFoundError:
+            value = b""
+        if len(value) == 32:
+            key.chmod(0o600)
+            return value
+        value = secrets.token_bytes(32)
+        fd, name = tempfile.mkstemp(dir=state, prefix=".portal-key-")
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(value)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(name, key)
+            directory = os.open(state, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+        finally:
+            Path(name).unlink(missing_ok=True)
+        return value
+
+
 def bridge(command, path):
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
         client.settimeout(150)
@@ -45,16 +78,8 @@ def bridge(command, path):
 def create_app(state=STATE):
     state.mkdir(parents=True, exist_ok=True, mode=0o700)
     state.chmod(0o700)
-    key = state / "portal.key"
-    try:
-        fd = os.open(key, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    except FileExistsError:
-        pass
-    else:
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(secrets.token_bytes(32))
     app = Flask(__name__)
-    app.config.update(SECRET_KEY=key.read_bytes(), MAX_CONTENT_LENGTH=MAX_UPLOAD + 1024 * 1024,
+    app.config.update(SECRET_KEY=session_key(state), MAX_CONTENT_LENGTH=MAX_UPLOAD + 1024 * 1024,
                       SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict",
                       MAX_FORM_MEMORY_SIZE=512 * 1024)
 
