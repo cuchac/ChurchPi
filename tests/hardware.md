@@ -59,12 +59,19 @@ monitor resolution, image SHA-256, and result for every test.
 3. Copy an image, PPTX/ODP and video to `\\churchpi\media` from Windows. Record
    Windows version and guest/signing policies; do not assume default guest access.
    Add files in OpenLP and verify presentation and video output on HDMI.
-4. Enable WPA2 in the portal. Confirm warning, disconnection, rejection of a wrong
+4. Enable WPA2 in the portal. Confirm the change applies at once, disconnection, rejection of a wrong
    password and successful reconnection with the correct password.
 5. Reboot and confirm WPA2 persists. Change the password, then restore open mode.
 6. Enable WPA2 again and run the documented reset over Ethernet SSH/local console.
    Confirm Wi-Fi becomes open; SSH and Ethernet access remain unchanged.
 7. Inspect logs and portal responses: passphrases must not appear.
+8. Import an exported `.otz` theme through the portal, then import it again.
+   Confirm it appears in OpenLP, the second import overwrites without a prompt,
+   and a corrupt `.otz` produces an error message while OpenLP keeps running.
+9. Kill the OpenLP process (`pkill -f openlp-launch`). Confirm OpenLP returns within
+   seconds without the login screen. Confirm `ssh churchpi@<address>` works after boot
+   and that no failed units are listed by `systemctl --failed` (apart from
+   hardware-dependent ones).
 
 ## Immutable layout and update regression
 

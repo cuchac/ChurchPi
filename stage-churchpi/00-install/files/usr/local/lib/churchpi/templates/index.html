@@ -20,11 +20,11 @@
   <a class="remote" href="{{ remote }}" target="_blank" rel="noopener noreferrer">Open Remote Control ↗</a>
   <section>
     <h2>Open a service</h2>
-    <p>Upload a full OpenLP 3 service (.osz), including its media. Maximum 512 MiB.</p>
+    <p>Upload a full OpenLP 3 service (.osz), including its media. Maximum 512 MiB.
+      Unsaved changes in the current service are discarded.</p>
     <form method="post" action="/upload/service" enctype="multipart/form-data">
       <input type="hidden" name="csrf" value="{{ session.csrf }}">
       <label>Service file <input type="file" name="file" accept=".osz" required></label>
-      <label><input type="checkbox" name="confirm" value="yes" required> Discard unsaved changes in the current service.</label>
       <button>Upload and open</button>
     </form>
   </section>
@@ -34,8 +34,17 @@
     <form method="post" action="/upload/settings" enctype="multipart/form-data">
       <input type="hidden" name="csrf" value="{{ session.csrf }}">
       <label>Settings file <input type="file" name="file" accept=".conf" required></label>
-      <label><input type="checkbox" name="confirm" value="yes" required> Import settings and restart OpenLP, interrupting the presentation.</label>
       <button>Import and restart</button>
+    </form>
+    <p>OpenLP restarts, interrupting the presentation.</p>
+  </section>
+  <section>
+    <h2>Import themes</h2>
+    <p>Upload one or more OpenLP themes (.otz). Themes with the same name are overwritten.</p>
+    <form method="post" action="/upload/theme" enctype="multipart/form-data">
+      <input type="hidden" name="csrf" value="{{ session.csrf }}">
+      <label>Theme files <input type="file" name="file" accept=".otz" multiple required></label>
+      <button>Import themes</button>
     </form>
   </section>
   <section>
@@ -51,10 +60,9 @@
       The initial submission over open Wi-Fi and HTTP is unencrypted: configure in a trusted environment.</p>
     <form method="post" action="/wifi">
       <input type="hidden" name="csrf" value="{{ session.csrf }}">
-      <label>Security <select name="mode"><option value="secure">WPA2-Personal</option value="open">Open (no password)</option></select></label>
+      <label>Security <select name="mode"><option value="secure">WPA2-Personal</option><option value="open">Open (no password)</option></select></label>
       <label>New password <input type="password" name="password" maxlength="63" autocomplete="new-password"></label>
       <p>For WPA2 use 8–63 printable ASCII characters. Leave empty for open mode. Existing passwords are never displayed.</p>
-      <label><input type="checkbox" name="confirm" value="yes" required> Restart Wi-Fi and reconnect with the new settings.</label>
       <button>Apply Wi-Fi settings</button>
     </form>
     <p>Reset through SSH or a local console:

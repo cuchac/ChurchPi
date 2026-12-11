@@ -16,7 +16,7 @@ from zipfile import BadZipFile
 
 from flask import Flask, abort, render_template, request, session
 from werkzeug.exceptions import RequestEntityTooLarge
-from uploads import MAX_UPLOAD, validate_service
+from uploads import MAX_UPLOAD, validate_service, validate_theme
 from wifi import validate as validate_wifi
 
 HOME = Path.home()
@@ -114,53 +114,57 @@ def create_app(state=STATE):
 
     @app.post("/upload/<kind>")
     def upload(kind):
-        if kind not in ("service", "settings"):
+        extensions = {"service": ".osz", "settings": ".conf", "theme": ".otz"}
+        if kind not in extensions:
             abort(404)
-        if request.form.get("confirm") != "yes":
-            return page("Confirm the operation before uploading.", 400)
         if not operation_lock.acquire(blocking=False):
             return page("Another operation is in progress. Try again shortly.", 409)
-        path = None
+        extension = extensions[kind]
+        paths = []
         keep = False
         try:
-            uploaded = request.files.get("file")
-            extension = ".osz" if kind == "service" else ".conf"
-            if not uploaded or not uploaded.filename.lower().endswith(extension):
+            uploads = [f for f in request.files.getlist("file") if f and f.filename]
+            if not uploads or (kind != "theme" and len(uploads) != 1) or \
+                    not all(f.filename.lower().endswith(extension) for f in uploads):
                 raise ValueError(f"Choose an {extension} file")
             UPLOADS.mkdir(parents=True, exist_ok=True, mode=0o700)
             if shutil.disk_usage(UPLOADS).free < MAX_UPLOAD + 64 * 1024 * 1024:
                 raise ValueError("Insufficient disk space")
-            fd, name = tempfile.mkstemp(dir=UPLOADS, suffix=extension)
-            path = Path(name)
-            with os.fdopen(fd, "wb") as output:
-                size = 0
-                while chunk := uploaded.stream.read(1024 * 1024):
-                    size += len(chunk)
-                    if size > MAX_UPLOAD:
-                        raise ValueError("Maximum upload size is 512 MiB")
-                    output.write(chunk)
-            if kind == "service":
-                validate_service(path)
-            elif size > 4 * 1024 * 1024:
-                raise ValueError("Settings export exceeds 4 MiB")
-            message = bridge(kind, path)
+            messages = []
+            for uploaded in uploads:
+                fd, name = tempfile.mkstemp(dir=UPLOADS, suffix=extension)
+                path = Path(name)
+                paths.append(path)
+                with os.fdopen(fd, "wb") as output:
+                    size = 0
+                    while chunk := uploaded.stream.read(1024 * 1024):
+                        size += len(chunk)
+                        if size > MAX_UPLOAD:
+                            raise ValueError("Maximum upload size is 512 MiB")
+                        output.write(chunk)
+                if kind == "service":
+                    validate_service(path)
+                elif kind == "theme":
+                    validate_theme(path)
+                elif size > 4 * 1024 * 1024:
+                    raise ValueError("Settings export exceeds 4 MiB")
+                messages.append(bridge(kind, path))
             # OpenLP keeps the service path for subsequent saves/recent files.
             keep = kind == "service"
-            return page(message)
+            return page(" ".join(messages))
         except (ValueError, BadZipFile) as error:
             return page(str(error), 400)
         except (OSError, TimeoutError):
             return page("OpenLP is unavailable or the operation did not complete. "
                         "Check the operator desktop before trying again.", 503)
         finally:
-            if path and not keep:
-                path.unlink(missing_ok=True)
+            if not keep:
+                for path in paths:
+                    path.unlink(missing_ok=True)
             operation_lock.release()
 
     @app.post("/wifi")
     def wifi():
-        if request.form.get("confirm") != "yes":
-            return page("Confirm that Wi-Fi clients will be disconnected.", 400)
         if request.form.get("mode") not in ("secure", "open"):
             return page("Choose WPA2-Personal or open mode.", 400)
         value = {"enabled": request.form.get("mode") == "secure",

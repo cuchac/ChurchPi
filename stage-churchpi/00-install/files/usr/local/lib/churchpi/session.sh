@@ -43,8 +43,12 @@ if ! python3 /usr/local/lib/churchpi/configure-openlp.py; then
     exit 1
 fi
 (
+    # A crashing or vanishing application must never end the session (that would
+    # restart X and return to the login screen): no errexit inside the restart loop.
+    set +e
     while true; do
-        python3 /usr/local/lib/churchpi/configure-openlp.py
+        python3 /usr/local/lib/churchpi/configure-openlp.py ||
+            echo "Screen configuration failed; starting OpenLP anyway."
         python3 /usr/local/lib/churchpi/openlp-launch.py &
         app_pid=$!
         trap 'kill "$app_pid" 2>/dev/null || true; exit' TERM INT
@@ -59,7 +63,8 @@ fi
             fi
             sleep 1
         done
-        wait "$app_pid" || true
+        wait "$app_pid"
+        echo "OpenLP exited with status $? at $(date --iso-8601=seconds); restarting."
         sleep 3
     done
 ) &

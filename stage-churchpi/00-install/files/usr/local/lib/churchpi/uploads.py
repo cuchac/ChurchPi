@@ -9,6 +9,35 @@ MAX_UPLOAD = 512 * 1024 * 1024
 MAX_EXPANDED = 2 * 1024 * 1024 * 1024
 
 
+def validate_theme(path):
+    """Check an .otz theme archive before OpenLP extracts it into its data folder."""
+    with ZipFile(path) as archive:
+        entries = archive.infolist()
+        if not entries or len(entries) > 500:
+            raise ValueError("Invalid theme archive")
+        names = set()
+        size = 0
+        for entry in entries:
+            name = entry.filename
+            parts = PurePosixPath(name).parts
+            if (name.startswith("/") or "\\" in name or ".." in parts or "\x00" in name
+                    or ":" in name or name in names
+                    or stat.S_ISLNK(entry.external_attr >> 16) or entry.flag_bits & 1):
+                raise ValueError("Unsafe theme archive")
+            names.add(name)
+            size += entry.file_size
+        if size > 256 * 1024 * 1024 or size > shutil.disk_usage(path.parent).free // 2:
+            raise ValueError("Theme is too large")
+        lower = [e.filename.lower() for e in entries]
+        json_count = sum(n.endswith(".json") for n in lower)
+        xml_count = sum(n.endswith(".xml") for n in lower)
+        # OpenLP accepts exactly one JSON description, or (legacy) exactly one XML one.
+        if not (json_count == 1 or (json_count == 0 and xml_count == 1)):
+            raise ValueError("Expected exactly one OpenLP theme description")
+        if archive.testzip() is not None:
+            raise ValueError("Corrupt theme archive")
+
+
 def validate_service(path):
     with ZipFile(path) as archive:
         entries = archive.infolist()

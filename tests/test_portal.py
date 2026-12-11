@@ -44,10 +44,10 @@ class PortalTests(unittest.TestCase):
         self.assertIn(b'target="_blank"', page.data)
         self.csrf = re.search(rb'name="csrf" value="([^"]+)"', page.data)[1].decode()
 
-    def upload(self, data, kind="service", confirm="yes"):
+    def upload(self, data, kind="service"):
+        name = {"service": "test.osz", "settings": "test.conf", "theme": "test.otz"}[kind]
         return self.client.post(f"/upload/{kind}", data={
-            "csrf": self.csrf, "confirm": confirm,
-            "file": (io.BytesIO(data), "test.osz" if kind == "service" else "test.conf")})
+            "csrf": self.csrf, "file": (io.BytesIO(data), name)})
 
     def test_csrf_required(self):
         self.assertEqual(self.client.post("/wifi", data={"mode": "open"}).status_code, 403)
@@ -73,8 +73,44 @@ class PortalTests(unittest.TestCase):
         bridge.assert_not_called()
         self.assertFalse(list(portal.UPLOADS.iterdir()))
 
-    def test_confirmation_required(self):
-        self.assertEqual(self.upload(service_bytes(), confirm="").status_code, 400)
+    def test_no_confirmation_controls(self):
+        page = self.client.get("/", headers={"Host": "192.168.50.1"}).data
+        self.assertNotIn(b'type="checkbox"', page)
+        self.assertNotIn(b'name="confirm"', page)
+        self.assertIn(b'<option value="open">', page)
+        self.assertIn(b'/upload/theme', page)
+
+    def test_theme_import_multiple_files(self):
+        def theme(name):
+            output = io.BytesIO()
+            with ZipFile(output, "w") as archive:
+                archive.writestr(f"{name}/{name}.json", json.dumps({"theme_name": name}))
+            return output.getvalue()
+        with patch.object(portal, "bridge", side_effect=lambda kind, path: f"{kind} ok") as bridge:
+            response = self.client.post("/upload/theme", data={
+                "csrf": self.csrf, "file": [(io.BytesIO(theme("A")), "a.otz"),
+                                            (io.BytesIO(theme("B")), "b.otz")]})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(bridge.call_count, 2)
+        self.assertFalse(list(portal.UPLOADS.iterdir()))
+
+    def test_invalid_theme_never_calls_bridge(self):
+        def zipped(entries):
+            output = io.BytesIO()
+            with ZipFile(output, "w") as archive:
+                for name, value in entries.items():
+                    archive.writestr(name, value)
+            return output.getvalue()
+        with patch.object(portal, "bridge") as bridge:
+            for value in (b"not a zip", zipped({"../x.json": "{}"}), zipped({"a.txt": "x"}),
+                          zipped({"a.json": "{}", "b.json": "{}"})):
+                self.assertEqual(self.upload(value, "theme").status_code, 400)
+        bridge.assert_not_called()
+        self.assertFalse(list(portal.UPLOADS.iterdir()))
+
+    def test_wrong_extension_rejected(self):
+        self.assertEqual(self.client.post("/upload/theme", data={
+            "csrf": self.csrf, "file": (io.BytesIO(b"x"), "theme.zip")}).status_code, 400)
 
     def test_unavailable_openlp(self):
         with patch.object(portal, "bridge", side_effect=ConnectionRefusedError):
@@ -87,13 +123,11 @@ class PortalTests(unittest.TestCase):
         self.assertIn(b"&lt;bad export&gt;", response.data)
         self.assertFalse(list(portal.UPLOADS.iterdir()))
 
-    def test_wifi_confirmation_and_secret_not_reflected(self):
+    def test_wifi_applies_immediately_and_secret_not_reflected(self):
         password = "testSecret123"
         data = {"csrf": self.csrf, "mode": "secure", "password": password}
         with patch.object(portal.subprocess, "run") as run:
-            self.assertEqual(self.client.post("/wifi", data=data).status_code, 400)
-            run.assert_not_called()
-            response = self.client.post("/wifi", data={**data, "confirm": "yes"})
+            response = self.client.post("/wifi", data=data)
         self.assertEqual(response.status_code, 200)
         self.assertNotIn(password.encode(), response.data)
         self.assertNotIn(password, " ".join(run.call_args.args[0]))
@@ -102,7 +136,7 @@ class PortalTests(unittest.TestCase):
     def test_wifi_invalid(self):
         with patch.object(portal.subprocess, "run") as run:
             response = self.client.post("/wifi", data={
-                "csrf": self.csrf, "confirm": "yes", "mode": "secure", "password": "short"})
+                "csrf": self.csrf, "mode": "secure", "password": "short"})
         self.assertEqual(response.status_code, 400)
         run.assert_not_called()
 

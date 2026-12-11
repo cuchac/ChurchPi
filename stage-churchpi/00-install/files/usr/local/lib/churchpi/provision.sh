@@ -9,7 +9,8 @@ chmod 755 /etc/initramfs-tools/hooks/churchpi \
     /usr/share/initramfs-tools/scripts/churchpi
 install -d /var/lib/churchpi /var/lib/samba /storage
 printf '%s\n' '# Root, BOOT and STORAGE are mounted by the ChurchPi initramfs.' > /etc/fstab
-for unit in rpi-swap.service rpi-resize-swap-file.service var-swap.swap \
+for unit in systemd-growfs-root.service rpi-resize.service systemd-machine-id-commit.service \
+    rpi-swap.service rpi-resize-swap-file.service var-swap.swap \
     dphys-swapfile.service apt-daily.timer \
     apt-daily-upgrade.timer; do
     systemctl mask "$unit"

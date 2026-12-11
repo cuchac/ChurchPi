@@ -46,8 +46,17 @@ The card image is now an appliance-style layout instead of a writable Debian roo
 - Upload a full OpenLP 3 service (`.osz`) and open it in the running OpenLP.
 - Upload an OpenLP settings export (`.conf`) and import it with OpenLP's built-in
   importer; OpenLP restarts automatically.
+- Import one or more OpenLP themes (`.otz`); same-named themes are overwritten.
 - Set, change or remove a **WPA2 Wi-Fi password** (resettable over SSH).
+- No confirmation checkboxes: submitting a form performs the action.
 - Fixed a portal start-up failure caused by an empty or damaged session key.
+
+### Fixes in the read-only layout
+- SSH starts: host keys are generated before the configuration test and persisted.
+- Removed failing `systemd-growfs` and machine-id commit units.
+- A crashing OpenLP is restarted by the session instead of returning to the login screen.
+- The boot check in CI now fails on any unexpected failed service and verifies SSH.
+- Local recovery: Ctrl+Alt+F2 on the HDMI console gives a login prompt.
 
 ### Other changes
 - Anonymous SMB share `\\\\churchpi\\media` for images, presentations and video.

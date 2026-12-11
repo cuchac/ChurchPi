@@ -55,6 +55,26 @@ service(second, "Bridge second")
 assert "Service opened" in portal.bridge("service", second)
 assert api("/api/v2/service/items")[0]["title"] == "Bridge second"
 
+# Theme import through the bridge: real theme, import twice (overwrite without a prompt),
+# then an invalid archive must come back as an error and not block OpenLP.
+data = {"theme_name": "ChurchPi bridge theme"}  # OpenLP fills in every other attribute
+theme_file = uploads / "bridge-theme.otz"
+with ZipFile(theme_file, "w") as archive:
+    archive.writestr("ChurchPi bridge theme/ChurchPi bridge theme.json", json.dumps(data))
+for _ in range(2):
+    assert "ChurchPi bridge theme" in portal.bridge("theme", theme_file)
+assert (Path.home() / ".local/share/openlp/themes/ChurchPi bridge theme").is_dir()
+broken = uploads / "broken.otz"
+with ZipFile(broken, "w") as archive:
+    archive.writestr("x/x.json", "not json")
+try:
+    portal.bridge("theme", broken)
+except ValueError:
+    pass
+else:
+    raise AssertionError("Broken theme was accepted")
+assert api("/api/v2/core/system")["login_required"] is False, "OpenLP stopped responding"
+
 invalid = uploads / "invalid.conf"
 invalid.write_text("[SettingsImport]\ntype=not-an-export\n")
 try:

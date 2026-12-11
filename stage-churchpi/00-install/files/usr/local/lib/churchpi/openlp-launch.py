@@ -9,7 +9,7 @@ import tempfile
 # Import app first: it initializes QtWebEngine before QApplication is created.
 from openlp.core import app as openlp_app
 from PyQt5 import QtCore, QtNetwork
-from uploads import validate_service
+from uploads import validate_service, validate_theme
 
 STATE = Path.home() / ".local/state/churchpi"
 SOCKET = STATE / "bridge.sock"
@@ -68,6 +68,9 @@ class Bridge(QtCore.QObject):
                 if not window.service_manager.load_file(path, churchpi=True):
                     raise ValueError("Unable to load service")
                 self.reply(client, True, "Service opened. Unsaved changes were discarded.")
+            elif request["command"] == "theme":
+                validate_theme(path)
+                self.reply(client, True, self.import_theme(window, path))
             elif request["command"] == "settings":
                 if path.stat().st_size > 4 * 1024 * 1024:
                     raise ValueError("Settings export exceeds 4 MiB")
@@ -91,6 +94,27 @@ class Bridge(QtCore.QObject):
             self.reply(client, False, str(error))
         finally:
             self.busy = False
+
+    @staticmethod
+    def import_theme(window, path):
+        """Use OpenLP's importer with prompts replaced: overwrite silently, report errors."""
+        from openlp.core.ui import thememanager
+        manager = window.theme_manager
+        errors = []
+        saved_overwrite = manager.over_write_message_box
+        saved_error = thememanager.critical_error_message_box
+        manager.over_write_message_box = lambda theme_name: True
+        thememanager.critical_error_message_box = \
+            lambda title=None, message=None, *args, **kwargs: errors.append(message or title)
+        try:
+            name = manager.unzip_theme(path)
+        finally:
+            manager.over_write_message_box = saved_overwrite
+            thememanager.critical_error_message_box = saved_error
+        if not name:
+            raise ValueError(errors[0] if errors else "Theme was not imported")
+        manager.update_preview_images([name])
+        return f"Theme \"{name}\" imported."
 
     @staticmethod
     def reply(client, ok, message):

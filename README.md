@@ -117,6 +117,9 @@ link uses the current hostname/IP. The fixed DNS record points to the AP address
 - Upload a **full OpenLP 3 `.osz` service** through the portal (maximum 512 MiB).
   Opening it discards unsaved changes in the current service. Lite `.oszl` services
   and legacy binary service formats are not accepted.
+- Upload one or more OpenLP **themes (`.otz`)**; a theme with the same name is
+  overwritten. Nothing in the portal asks for confirmation: pressing a button
+  performs the action.
 - Upload an OpenLP **settings export `.conf`** to run its built-in importer.
   Preferences are backed up in `~/.local/state/churchpi/backups`. OpenLP restarts,
   interrupting the presentation; ChurchPi reapplies required port, access, data-path

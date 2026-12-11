@@ -65,8 +65,8 @@ from pathlib import Path
 import sys
 path = Path(sys.argv[1])
 tokens = path.read_text().split()
-tokens = [token for token in tokens if not token.startswith(
-    ("root=", "rootfstype=", "rootflags=", "init=", "boot=", "systemd.run=",
+tokens = [token for token in tokens if token != "resize" and not token.startswith(
+    ("fsck.repair=", "root=", "rootfstype=", "rootflags=", "init=", "boot=", "systemd.run=",
      "systemd.run_success_action=", "systemd.run_failure_action="))]
 tokens += [f"root=PARTUUID={sys.argv[2].removeprefix('0x')}-02", "boot=churchpi", "rootwait"]
 path.write_text(" ".join(dict.fromkeys(tokens)) + "\n")

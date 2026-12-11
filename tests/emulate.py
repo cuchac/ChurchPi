@@ -53,8 +53,24 @@ if subprocess.run(["mcopy", "-o", "-i", fat, "::initramfs8", str(initrd)],
     command += ["-initrd", str(initrd)]
 print("Running:", " ".join(command), flush=True)
 log = work / "raspi3b-boot.log"
-process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT)
+# Units that cannot work in the emulator (no Wi-Fi radio, no EEPROM, no real NIC setup).
+EMULATOR_ONLY = ("EEPROM", "Network Configuration", "Access point and authentication",
+                 "Persistent Storage in systemd-networkd", "hostapd")
+
+
+def clean(data):
+    return re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", data.decode(errors="replace"))
+
+
+def unexpected_failures(text):
+    found = []
+    for line in text.splitlines():
+        if ("FAILED" in line and "Failed to start" in line) or "Dependency failed for" in line:
+            if not any(item in line for item in EMULATOR_ONLY):
+                found.append(line.strip())
+    return found
 selector = selectors.DefaultSelector()
 selector.register(process.stdout, selectors.EVENT_READ)
 deadline = time.monotonic() + 300
@@ -71,17 +87,47 @@ try:
                 stream.write(block)
                 stream.flush()
                 collected.extend(block)
-            text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "",
-                          collected.decode(errors="replace"))
+            text = clean(collected)
             if "Kernel panic" in text:
                 reason = "kernel panic"
                 break
-            if "churchpi login:" in text or re.search(r"Reached target[^\r\n]*Multi-User", text):
+            if "churchpi login:" in text:
                 if "ChurchPi: immutable system and persistent storage mounted" not in text:
                     reason = "boot reached without immutable-root confirmation"
                     break
+                failures = unexpected_failures(text)
+                if failures:
+                    reason = "unexpected failed units: " + " | ".join(failures)
+                    break
+                # Log in on the serial console and check the service that failed before.
+                def send(value):
+                    process.stdin.write(value.encode() + b"\n")
+                    process.stdin.flush()
+                def read_until(pattern, seconds):
+                    stop = time.monotonic() + seconds
+                    while time.monotonic() < stop:
+                        for key, _ in selector.select(timeout=1):
+                            block = key.fileobj.read1(65536)
+                            if block:
+                                stream.write(block)
+                                stream.flush()
+                                collected.extend(block)
+                        if re.search(pattern, clean(collected)):
+                            return True
+                    return False
+                time.sleep(3)
+                send("churchpi")
+                read_until(r"Password:", 30)
+                time.sleep(1)
+                send("churchpi")
+                read_until(r"\$ $", 60)
+                send('echo "SSH_STATE=$(systemctl is-active ssh) '
+                     'HOSTKEYS=$(ls /etc/ssh/ssh_host_*_key | wc -l)"')
+                if not read_until(r"SSH_STATE=active HOSTKEYS=[1-9]", 60):
+                    reason = "ssh.service is not active with host keys after boot"
+                    break
                 booted = True
-                reason = "boot milestone reached"
+                reason = "boot milestone reached; ssh active with host keys"
                 break
             if process.poll() is not None:
                 reason = f"QEMU exited with status {process.returncode}"

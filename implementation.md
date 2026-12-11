@@ -83,6 +83,9 @@ failure; rendering does not traverse pseudo-filesystems or unrelated mounts.
 - Wi-Fi state lives at `/var/lib/churchpi/wifi.json`. Shipped settings/source pins
   remain in the system image so updates refresh appliance defaults and code.
 - The original pi-gen fstab entries and firstboot resize command are replaced.
+  The generated `cmdline.txt` drops pi-gen's `resize` and `fsck.repair` tokens;
+  `systemd-growfs-root`, `rpi-resize` and `systemd-machine-id-commit` are masked
+  (the root is an overlay and `/etc/machine-id` is a bind mount from STORAGE).
   Swap files and OS auto-update timers are disabled. Package installation into
   the volatile overlay is not an update method.
 - Existing conventional card layouts are not converted in place: the first
@@ -201,7 +204,8 @@ reconstructs that file from the base template and `/var/lib/churchpi/wifi.json`.
 The generated file contains a derived PSK rather than the plaintext passphrase.
 The portal never reads back or displays a passphrase. A local/SSH reset command
 restores open mode. Settings survive reboot and repeated template rendering.
-Wi-Fi changes require explicit confirmation and warn that clients must reconnect.
+Wi-Fi changes apply immediately without a confirmation step; the page text notes
+that clients must reconnect.
 The initial HTTP submission over an open AP is not encrypted. Services remain
 reachable without application authentication over Ethernet.
 
@@ -293,8 +297,9 @@ invalid key invalidates existing browser sessions; the next page load creates
 a fresh session. Filesystem failures stop startup rather than serving requests
 without a usable secret.
 
-State-changing requests use POST, a per-session CSRF token and explicit
-confirmation for destructive operations. Uploads are limited to 512 MiB, use
+State-changing requests use POST and a per-session CSRF token. There are no
+confirmation checkboxes or prompts: submitting a form performs the action.
+Input validation still rejects malformed files and passwords. Uploads are limited to 512 MiB, use
 server-generated storage paths, and are not served as web content. Service ZIP
 files are checked for traversal, symlinks, encryption, oversized expansion and
 OpenLP 3 full-service metadata before replacing the current service. Uploads
@@ -308,9 +313,15 @@ retained for subsequent OpenLP saves/recent-file access.
 The session launches OpenLP through a small Python wrapper. A Qt local server
 inside OpenLP accepts bounded JSON requests on a user-private Unix socket.
 Requests run in the Qt GUI thread; there is no externally exposed bridge port,
-GUI click automation or second OpenLP instance. Commands load a service or import
-settings. Valid uploaded services replace the current service, discarding unsaved
-changes without a prompt.
+GUI click automation or second OpenLP instance. Commands load a service, import
+settings or import themes. Valid uploaded services replace the current service,
+discarding unsaved changes without a prompt. Theme uploads (`.otz`, one or more
+files) call OpenLP's own `ThemeManager.unzip_theme`; an existing theme of the same
+name is overwritten without asking. During a bridge theme import, the overwrite
+prompt returns "yes" and the error message box is replaced by a captured error
+that is returned to the portal; the originals are restored afterwards. Preview
+images are refreshed through OpenLP's own routine. Archives are validated
+(traversal, symlinks, size, single theme descriptor) before OpenLP sees them.
 
 A version-checked source transformation separates OpenLP 3.1.7's existing settings
 import implementation from its file-picker/confirmation dialogs. Both the GUI
@@ -369,7 +380,10 @@ enabled in Xorg and continues to configure the display layout.
 - If Qt screen validation fails, diagnostic VNC remains available but OpenLP
   is not launched onto an incorrect screen.
 - `supervise.py` restarts Openbox and VNC after failure and terminates their process
-  groups when the session ends. OpenLP has its own restart loop.
+  groups when the session ends. OpenLP has its own restart loop that runs without
+  `errexit`: a crash, a vanished window or a failed screen-configuration step is
+  logged and followed by a three-second pause and a new start, never by ending the
+  session (which would restart X and return to the login screen).
 - Browser-based VNC access and HDMI browser-based presentation are not implemented.
 
 ### Native-layout verification
@@ -393,7 +407,13 @@ display driver or browser-output fallback is installed.
 - SSH accepts password authentication on all interfaces; root login is disabled.
 - Default account credentials are `churchpi` / `churchpi`.
 - SSH host keys are removed during construction and generated per device by
-  `ssh-keygen -A` before the SSH service starts.
+  `ssh-keygen -A` before the SSH service starts. The `ssh.service` drop-in clears
+  the packaged `ExecStartPre` list and runs `ssh-keygen -A` first, then `sshd -t`
+  (the packaged order validates before any key exists, and `sshd-keygen.service`
+  only runs on a first boot, which a persistent machine ID never is again).
+  Keys persist in `/etc/ssh` on STORAGE.
+- Local recovery: Ctrl+Alt+F2 on the HDMI console (or the serial console) offers
+  a login prompt with the default account.
 - The graphical account uses password-authenticated sudo, not unrestricted
   passwordless sudo.
 - Journald storage limits are 64 MB persistent and 32 MB runtime.
@@ -442,6 +462,13 @@ checks fail, then returns a failure status if the native layout is unsuccessful.
 `scripts/emulate.sh` runs QEMU inside the validation container. `tests/emulate.py`
 decompresses a disposable image copy, pads it to a power-of-two SD size, and extracts
 `kernel8.img`, the Raspberry Pi 3B device tree and optional `initramfs8`.
+
+The boot check fails if any systemd unit reports `FAILED` before the login prompt,
+except an explicit allow-list of units that cannot work in the emulator
+(`hostapd` and its dependencies, `rpi-eeprom-update`, `systemd-networkd` and its
+persistent-storage dependency). `ssh.service`, growfs and machine-id units are
+therefore guarded. After the login prompt, the test logs in on the serial
+console and requires `ssh.service` to be active with host keys present.
 
 QEMU uses machine `raspi3b`, four CPUs, 1 GB RAM, snapshot-backed SD storage,
 serial console and `multi-user.target`. The verification window is 300 seconds;
